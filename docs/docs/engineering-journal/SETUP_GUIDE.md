@@ -136,3 +136,54 @@ If the following work correctly, the setup is complete.
    server.save()
   3. Server.objects.get(server_name="NAME OF PC").hostname VERIFY
 
+Start the project
+code: docker compose up -d
+code: docker compose ps
+code: docker compose down
+docker compose logs -f web
+
+Run Django commands
+
+Instead of:
+
+python manage.py migrate
+
+use:
+
+docker compose exec web python manage.py migrate
+
+Instead of:
+
+python manage.py createsuperuser
+
+use:
+
+docker compose exec web python manage.py createsuperuser
+
+Instead of:
+
+python manage.py test
+
+use:
+
+docker compose exec web pytest
+
+And your monitoring command becomes:
+
+docker compose exec web python manage.py monitor_servers
+
+8. The commands worth remembering
+
+I'd keep this little cheat sheet:
+
+Task	Command
+Start	docker compose up -d
+Start + rebuild	docker compose up -d --build
+Stop	docker compose down
+Status	docker compose ps
+Django logs	docker compose logs -f web
+Migrations	docker compose exec web python manage.py migrate
+Superuser	docker compose exec web python manage.py createsuperuser
+Django shell	docker compose exec web python manage.py shell
+Tests	docker compose exec web pytest
+Monitoring	docker compose exec web python manage.py monitor_servers
