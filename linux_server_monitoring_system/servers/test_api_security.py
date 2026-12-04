@@ -73,8 +73,9 @@ def test_monitoring_api_role_matrix(server, role, read, operate, admin):
         patch("linux_server_monitoring_system.servers.api.views.SSHService") as ssh,
         patch("linux_server_monitoring_system.servers.api.views.MonitoringJob.run") as run,
     ):
-        ssh.return_value.connect.return_value = (True, "Connected")
-        ssh.return_value.execute_command.return_value = (True, "remote-host")
+        client_ssh = ssh.return_value.__enter__.return_value
+        client_ssh.connect.return_value = (True, "Connected")
+        client_ssh.execute_command.return_value = (True, "remote-host")
         assert client.post(f"{server_url}test_connection/").status_code == (
             200 if operate else 403
         )
@@ -167,7 +168,7 @@ def test_ssh_diagnostics_do_not_echo_password(server):
             side_effect=RuntimeError(message),
         ),
     ):
-        ssh.return_value.connect.return_value = (False, message)
+        ssh.return_value.__enter__.return_value.connect.return_value = (False, message)
         responses = [
             client.get(server_url),
             client.get(f"/api/monitoring/servers/{server.pk}/"),
@@ -177,6 +178,7 @@ def test_ssh_diagnostics_do_not_echo_password(server):
         ]
     assert [response.status_code for response in responses] == [200, 200, 200, 200, 400]
     assert all(server.password.encode() not in response.content for response in responses)
+    assert responses[-1].json()["message"] == "Monitoring could not collect telemetry."
 
 
 def test_browsable_api_does_not_echo_a_rejected_registration_password():

@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 
@@ -16,7 +17,7 @@ class MonitoringJobTests(SimpleTestCase):
         server = Mock()
         service = Mock()
 
-        mock_monitoring_service.for_server.return_value = service
+        mock_monitoring_service.for_server.return_value = nullcontext(service)
 
         MonitoringJob.run(server)
 
@@ -55,7 +56,7 @@ class MonitoringJobTests(SimpleTestCase):
         server = Mock()
         service = Mock()
 
-        mock_monitoring_service.for_server.return_value = service
+        mock_monitoring_service.for_server.return_value = nullcontext(service)
 
         MonitoringJob.run(server)
 
@@ -90,7 +91,7 @@ class MonitoringJobTests(SimpleTestCase):
 
         with self.assertRaisesRegex(
             RuntimeError,
-            "SSH connection failed for test-ssh-secret.",
+            r"SSH connection failed for \[redacted\]\.",
         ):
             MonitoringJob.run(server)
 

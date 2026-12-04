@@ -1,6 +1,5 @@
 from rest_framework import serializers
 
-from linux_server_monitoring_system.core.ssh import redact_ssh_password
 from linux_server_monitoring_system.monitoring.models import MetricSample
 from linux_server_monitoring_system.servers.models import Server
 
@@ -8,7 +7,7 @@ from linux_server_monitoring_system.servers.models import Server
 class ServerSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        data["last_error"] = redact_ssh_password(data["last_error"], instance.password)
+        data["last_error"] = instance.safe_last_error
         return data
 
     class Meta:

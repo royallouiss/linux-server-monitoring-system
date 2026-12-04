@@ -328,5 +328,15 @@ SPECTACULAR_SETTINGS = {
     "SERVE_PERMISSIONS": ["rest_framework.permissions.IsAdminUser"],
     "SCHEMA_PATH_PREFIX": "/api/",
 }
+
+# SSH monitoring
+SSH_PASSWORD_ENCRYPTION_KEY = env("SSH_PASSWORD_ENCRYPTION_KEY", default="")
+SSH_ALLOW_LEGACY_PLAINTEXT = env.bool("SSH_ALLOW_LEGACY_PLAINTEXT", default=True)
+SSH_KNOWN_HOSTS_FILE = env("SSH_KNOWN_HOSTS_FILE", default="")
+SSH_ALLOWED_CIDRS = env.list(
+    "SSH_ALLOWED_CIDRS",
+    default=["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"],
+)
+SSH_ALLOWED_PORTS = env.list("SSH_ALLOWED_PORTS", default=["22"])
 # Your stuff...
 # ------------------------------------------------------------------------------

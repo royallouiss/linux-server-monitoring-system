@@ -2,6 +2,8 @@ from unittest.mock import Mock, patch
 
 from django.test import SimpleTestCase
 
+from linux_server_monitoring_system.monitoring.jobs.monitoring import MonitoringError
+
 
 class MonitoringRunnerTests(SimpleTestCase):
     @patch(
@@ -66,7 +68,7 @@ class MonitoringRunnerTests(SimpleTestCase):
 
         mock_monitoring_job.run.side_effect = [
             None,
-            RuntimeError("SSH connection failed."),
+            MonitoringError("SSH connection failed."),
             None,
         ]
 

@@ -298,20 +298,21 @@ class MonitoringServiceTests(TestCase):
             password="test-password",
         )
 
-        mock_ssh_service.return_value.connect.return_value = (
+        ssh = mock_ssh_service.return_value.__enter__.return_value
+        ssh.connect.return_value = (
             True,
             "Connection successful.",
         )
 
-        service = MonitoringService.for_server(server)
+        with MonitoringService.for_server(server) as service:
+            self.assertEqual(service.server, server)
+            self.assertIsNotNone(service.cpu_collector)
+            self.assertIsNotNone(service.memory_collector)
+            self.assertIsNotNone(service.disk_collector)
+            self.assertIsNotNone(service.network_collector)
 
-        self.assertEqual(service.server, server)
-        self.assertIsNotNone(service.cpu_collector)
-        self.assertIsNotNone(service.memory_collector)
-        self.assertIsNotNone(service.disk_collector)
-        self.assertIsNotNone(service.network_collector)
-
-        mock_ssh_service.return_value.connect.assert_called_once_with(
+        mock_ssh_service.return_value.__exit__.assert_called_once()
+        ssh.connect.assert_called_once_with(
             hostname="192.168.1.8",
             port=22,
             username="sandra",
@@ -333,7 +334,8 @@ class MonitoringServiceTests(TestCase):
             password="test-password",
         )
 
-        mock_ssh_service.return_value.connect.return_value = (
+        ssh = mock_ssh_service.return_value.__enter__.return_value
+        ssh.connect.return_value = (
             False,
             "Authentication failed.",
         )
@@ -342,4 +344,6 @@ class MonitoringServiceTests(TestCase):
             RuntimeError,
             "Authentication failed.",
         ):
-            MonitoringService.for_server(server)
+            with MonitoringService.for_server(server):
+                self.fail("Failed connection unexpectedly entered the monitoring service.")
+        mock_ssh_service.return_value.__exit__.assert_called_once()

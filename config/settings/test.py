@@ -2,6 +2,8 @@
 With these settings, tests run faster.
 """
 
+from cryptography.fernet import Fernet
+
 from .base import *  # noqa: F403
 from .base import TEMPLATES
 from .base import env
@@ -20,6 +22,7 @@ TEST_RUNNER = "django.test.runner.DiscoverRunner"
 # ------------------------------------------------------------------------------
 # https://docs.djangoproject.com/en/dev/ref/settings/#password-hashers
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+SSH_PASSWORD_ENCRYPTION_KEY = Fernet.generate_key().decode("ascii")
 
 # EMAIL
 # ------------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 from linux_server_monitoring_system.monitoring.jobs.monitoring import (
     MonitoringJob,
 )
+from linux_server_monitoring_system.monitoring.jobs.monitoring import monitoring_error_message
 
 
 class MonitoringRunner:
@@ -17,7 +18,7 @@ class MonitoringRunner:
                 failed.append(
                     {
                         "server": server,
-                        "error": str(error),
+                        "error": monitoring_error_message(error),
                     }
                 )
 
