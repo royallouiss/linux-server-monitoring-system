@@ -12,26 +12,33 @@ The system defines three distinct user roles:
 
 | Role | Responsibility | Access Scope | Login Location |
 |---|---|---|---|
-| **Admin** | Full system control & infrastructure governance | Add, edit, delete servers; configure alerts; manage users | `/admin/` |
-| **Operator** | Day-to-day server operations & monitoring | Add and edit servers; view monitoring metrics; view alerts | `/admin/` |
-| **Viewer** | Read-only observation & audit | View dashboard, view metrics, view alerts | `/accounts/login/` |
+| **Admin** | System administration | Manage servers and alerts through the API. User management in Django admin requires staff access and the applicable model permissions. | Django admin for staff |
+| **Operator** | Day-to-day server operations and monitoring | Add and edit servers, test SSH, collect metrics, and view alerts. | Dashboard sign-in for non-staff accounts |
+| **Viewer** | Read-only monitoring | View the dashboard, servers, metrics, and alerts. | Dashboard sign-in for non-staff accounts |
+
+## Signing in and out
+
+By default, opening a protected dashboard page while signed out redirects to Django admin login. The sign-in flow preserves the requested path and query string. Use the **Sign in to the dashboard as an Operator or Viewer** link to open the existing allauth login page at `/accounts/login/` if your account is non-staff.
+
+Django admin requires an active staff account and uses Django model permissions. The application API uses the role on the user account and grants superusers Admin access. Existing staff accounts retain their Django admin permissions. Public email and social signup are closed.
+
+Use **Sign Out** and confirm to clear the shared Django session. The confirmation page itself leaves the session active. Once signed out, the dashboard, Django admin, and session-authenticated API requests require authentication again.
 
 ---
 
 # Role Permission Matrix
 
-| Operation | Admin | Operator | Viewer |
-|---|:---:|:---:|:---:|
-| **View Dashboard** | ✅ Yes | ✅ Yes | ✅ Yes |
-| **View Metrics** | ✅ Yes | ✅ Yes | ✅ Yes |
-| **View Alerts** | ✅ Yes | ✅ Yes | ✅ Yes |
-| **View Monitoring** | ✅ Yes | ✅ Yes | ✅ Yes |
-| **Add Server** | ✅ Yes | ✅ Yes | ❌ Blocked |
-| **Edit Server Details / SSH** | ✅ Yes | ✅ Yes | ❌ Blocked |
-| **Delete Server** | ✅ **Yes** | ❌ Blocked | ❌ Blocked |
-| **Configure Alert Thresholds** | ✅ **Yes** | ❌ Blocked | ❌ Blocked |
-| **Manage Users & Assign Roles**| ✅ **Yes** | ❌ Blocked | ❌ Blocked |
-| **Access Admin Panel (`/admin/`)**| ✅ Full Access | ⚠️ Restricted | ❌ Blocked |
+| Dashboard or API operation | Admin / superuser | Operator | Viewer | Anonymous |
+|---|:---:|:---:|:---:|:---:|
+| View dashboard, servers, metrics, and alerts | Yes | Yes | Yes | No |
+| Register and update servers and SSH credentials | Yes | Yes | No | No |
+| Test SSH connectivity or collect metrics on demand | Yes | Yes | No | No |
+| Delete servers | Yes | No | No | No |
+| Create, update, delete, resolve, or mark alerts read | Yes | No | No | No |
+
+API permission checks apply to standard operations and custom actions. Operator and Viewer alert reads leave alert records unchanged. The existing offline-alert reconciliation runs on Admin requests.
+
+The server API requires an SSH username and password at registration. Omitting the password during an update preserves the stored password. Passwords are write-only, and server health fields such as status, last check, last success, and last error are read-only.
 
 ---
 
@@ -62,13 +69,7 @@ Creates three pre-configured accounts for testing and presentation:
 uv run python manage.py seed_demo
 ```
 
-### Pre-configured Demo Credentials:
-
-| Role | Email | Password |
-|---|---|---|
-| **Admin** | `admin@example.com` | `AdminDemoPassword123!` |
-| **Operator** | `operator@example.com` | `OperatorDemoPassword123!` |
-| **Viewer** | `viewer@example.com` | `ViewerDemoPassword123!` |
+Run the demo seeding command only in a disposable local environment. It creates accounts with preset credentials.
 
 ---
 
@@ -150,9 +151,15 @@ To run the RBAC test suite:
 uv run pytest linux_server_monitoring_system/users/tests/test_rbac.py -v
 ```
 
-All 14 test cases verify:
+The role unit tests cover the following behavior.
 - Role assignment and safe defaults.
 - Role hierarchy (`Admin > Operator > Viewer`).
 - DRF permission classes.
 - Web view decorators and mixins.
 - Granular capability checks (`can_add_server`, `can_delete_server`, etc.).
+
+The endpoint and browser-session tests cover the API role matrix, anonymous access, sign-in redirects, logout, registration closure, and SSH credential handling. Run the full suite from the repository root on Windows.
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest --tb=short
+```

@@ -1,6 +1,12 @@
 import paramiko
 
 
+def redact_ssh_password(text: str, password: str) -> str:
+    if text and password:
+        return text.replace(password, "[redacted]")
+    return text
+
+
 class SSHService:
     # """
     # Service responsible for SSH communication with remote Linux servers.

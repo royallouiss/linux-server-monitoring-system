@@ -1,5 +1,6 @@
 from django.utils import timezone
 
+from linux_server_monitoring_system.core.ssh import redact_ssh_password
 from linux_server_monitoring_system.monitoring.services.monitoring import (
     MonitoringService,
 )
@@ -16,7 +17,7 @@ class MonitoringJob:
         except Exception as error:
             server.status = "DOWN"
             server.last_check_at = check_time
-            server.last_error = str(error)
+            server.last_error = redact_ssh_password(str(error), server.password)
 
             server.save(
                 update_fields=[

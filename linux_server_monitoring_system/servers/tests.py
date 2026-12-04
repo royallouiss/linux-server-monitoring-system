@@ -290,7 +290,7 @@ class DashboardApiTests(TestCase):
         anon_client = Client()
         response = anon_client.get("/")
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/accounts/login/", response.url)
+        self.assertEqual(response.url, "/admin/login/?next=/")
 
     def test_dashboard_authenticated_access(self):
         from django.test import Client
