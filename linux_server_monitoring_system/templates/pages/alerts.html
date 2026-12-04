@@ -156,7 +156,8 @@
         count.textContent = `${visible.length} ${activeFilter.toLowerCase()} alert${visible.length === 1 ? '' : 's'}`;
         empty.classList.toggle('d-none', visible.length > 0);
         list.innerHTML = visible.map(alert => {
-          const severity = (alert.severity || 'INFO').toLowerCase();
+          const severity = alert.severity === 'CRITICAL' ? 'critical'
+            : alert.severity === 'WARNING' ? 'warning' : 'info';
           const severityBadge = alert.severity === 'CRITICAL'
             ? '<span class="badge bg-danger">CRITICAL</span>'
             : alert.severity === 'WARNING'
@@ -169,7 +170,7 @@
           if (alert.status === 'RESOLVED') {
             action = '<span class="text-muted small"><i class="bi bi-check2-all text-success me-1"></i>Resolved</span>';
           } else if (canManageAlerts && alert.status === 'ACTIVE') {
-            action = `<button type="button" class="btn btn-sm btn-outline-success resolve-alert" data-id="${alert.id}"><i class="bi bi-check-lg me-1"></i>Resolve</button>`;
+            action = `<button type="button" class="btn btn-sm btn-outline-success resolve-alert" data-id="${Number(alert.id)}"><i class="bi bi-check-lg me-1"></i>Resolve</button>`;
           }
           return `
             <article class="alert-item-card ${severity}">
@@ -236,7 +237,10 @@
 
       loadAlerts().catch(error => {
         count.textContent = 'Unable to load alerts';
-        list.innerHTML = `<p class="text-danger mb-0">${escapeHtml(error.message)}</p>`;
+        const message = document.createElement('p');
+        message.className = 'text-danger mb-0';
+        message.textContent = error.message;
+        list.replaceChildren(message);
       });
     })();
   </script>

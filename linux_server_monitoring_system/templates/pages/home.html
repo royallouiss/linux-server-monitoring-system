@@ -3,7 +3,9 @@
 
 {% block javascript %}
   {{ block.super }}
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js"
+          integrity="sha384-qovJwSBbRDPP5cEjCp8S0UP66wrvnjaa60XMOGzTNanrThcrGfXfnZkvgY8N1KT3"
+          crossorigin="anonymous"></script>
 {% endblock javascript %}
 {% block title %}
   Fleet Dashboard - Linux Server Monitoring System
@@ -407,10 +409,10 @@
           <div class="col-12 col-lg-6">
             <div class="dash-card chart-card">
               <div class="d-flex justify-content-between align-items-center mb-2">
-                <span class="fw-bold small text-light"><i class="bi bi-arrow-down-up me-1 text-info"></i> Network Traffic (KB/s)</span>
+                <span class="fw-bold small text-light"><i class="bi bi-arrow-down-up me-1 text-info"></i> Network Traffic (KiB/s)</span>
                 <div class="d-flex align-items-center gap-1">
-                  <span class="badge badge-soft-info font-monospace" id="current-net-badge">0.0 KB/s</span>
-                  <span class="badge-delta badge-delta-neutral font-monospace" id="delta-net-badge" title="30-second variation (Δ)">0.00 KB/s</span>
+                  <span class="badge badge-soft-info font-monospace" id="current-net-badge">0.0 KiB/s</span>
+                  <span class="badge-delta badge-delta-neutral font-monospace" id="delta-net-badge" title="30-second variation (Δ)">0.00 KiB/s</span>
                 </div>
               </div>
               <div class="chart-canvas-container">
@@ -469,12 +471,12 @@
           <table class="dash-table" id="activity-table">
             <thead>
               <tr>
-                <th>Poll Timestamp</th>
+                <th>Recorded At</th>
                 <th>Server</th>
-                <th>Status</th>
+                <th>Historical Status</th>
                 <th>Collected Metrics Snapshot</th>
-                <th>30s Variation (Δ)</th>
-                <th>Poll Outcome</th>
+                <th>Change From Previous Reading</th>
+                <th>Result</th>
               </tr>
             </thead>
             <tbody id="activity-table-body">
@@ -597,11 +599,11 @@
             </div>
             <div class="col-3">
               <span class="text-muted d-block small">Receive Rate</span>
-              <span class="fw-bold text-info" id="modal-net-rx">0 KB/s</span>
+              <span class="fw-bold text-info" id="modal-net-rx">0 KiB/s</span>
             </div>
             <div class="col-3">
               <span class="text-muted d-block small">Transmit Rate</span>
-              <span class="fw-bold text-info" id="modal-net-tx">0 KB/s</span>
+              <span class="fw-bold text-info" id="modal-net-tx">0 KiB/s</span>
             </div>
             <div class="col-3">
               <span class="text-muted d-block small">Total Transferred</span>

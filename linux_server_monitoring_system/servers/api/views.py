@@ -11,21 +11,21 @@ from rest_framework.viewsets import ModelViewSet
 
 from linux_server_monitoring_system.core.ssh import SSHService
 from linux_server_monitoring_system.core.ssh import redact_ssh_password
+from linux_server_monitoring_system.monitoring.api.serializers import serialize_recent_samples
 from linux_server_monitoring_system.monitoring.jobs.monitoring import MonitoringJob
-from linux_server_monitoring_system.monitoring.api.serializers import (
-    MetricSampleSerializer,
-)
 from linux_server_monitoring_system.monitoring.models import MetricSample
-from linux_server_monitoring_system.monitoring.api.serializers import MetricSampleSerializer
 from linux_server_monitoring_system.servers.models import Alert
 from linux_server_monitoring_system.servers.models import Server
 from linux_server_monitoring_system.users.permissions import IsAdminRole
 from linux_server_monitoring_system.users.permissions import IsOperatorRole
 from linux_server_monitoring_system.users.permissions import IsViewerRole
 
+from .serializers import BYTES_PER_KIBIBYTE
+from .serializers import NETWORK_RATE_UNIT
 from .serializers import AlertSerializer
 from .serializers import DashboardStatsSerializer
 from .serializers import ServerSerializer
+from .serializers import get_network_rates
 from .serializers import get_server_latest_metrics
 
 
@@ -65,39 +65,34 @@ def _calculate_fleet_averages(all_servers):
 
 def _parse_activity_item(ts, sid, sinfo):
     m = sinfo["metrics"]
-    cpu_v = m.get("cpu_usage", 0.0)
-    mem_v = m.get("memory_usage", 0.0)
+    cpu_v = m.get("cpu_usage")
+    mem_v = m.get("memory_usage")
     disk_v = next(
         (v for k, v in m.items() if k.startswith("disk_usage:")),
-        0.0,
+        None,
     )
-    rx_v = next(
-        (
-            round(v / 1024, 2)
-            for k, v in m.items()
-            if k.startswith("network_receive_rate:")
-        ),
-        0.0,
+    interface, receive, _ = get_network_rates(m)
+    rx_v = (
+        round(receive / BYTES_PER_KIBIBYTE, 2)
+        if f"network_receive_rate:{interface}" in m
+        else None
     )
 
-    is_up = sinfo["status"] == "UP"
     return {
         "timestamp": ts.isoformat(),
         "server_id": sid,
         "server_name": sinfo["server_name"],
         "hostname": sinfo["hostname"],
-        "status": sinfo["status"],
-        "operation": "30s SSH Poll",
-        "cpu_usage": round(cpu_v, 2),
-        "memory_usage": round(mem_v, 2),
-        "disk_usage": round(disk_v, 2),
+        "status": "RECORDED",
+        "operation": "Metric collection",
+        "cpu_usage": round(cpu_v, 2) if cpu_v is not None else None,
+        "memory_usage": round(mem_v, 2) if mem_v is not None else None,
+        "disk_usage": round(disk_v, 2) if disk_v is not None else None,
         "network_rx_kbps": rx_v,
-        "result": "Success (200 OK)" if is_up else "Failed",
-        "message": (
-            f"Polled CPU ({round(cpu_v, 2)}%), "
-            f"RAM ({round(mem_v, 2)}%), "
-            f"Disk ({round(disk_v, 2)}%)"
-        ),
+        "network_rx_kib_per_second": rx_v,
+        "network_rate_unit": NETWORK_RATE_UNIT,
+        "result": "Metrics recorded",
+        "message": "Monitoring samples were stored for this timestamp.",
     }
 
 
@@ -105,44 +100,40 @@ def _annotate_activity_deltas(recent_activity):
     server_last_metrics = {}
     for item in reversed(recent_activity):
         sid = item["server_id"]
-        if sid in server_last_metrics:
-            prev = server_last_metrics[sid]
-            item["cpu_delta"] = round(item["cpu_usage"] - prev["cpu_usage"], 2)
-            item["mem_delta"] = round(item["memory_usage"] - prev["memory_usage"], 2)
-        else:
-            item["cpu_delta"] = 0.0
-            item["mem_delta"] = 0.0
+        prev = server_last_metrics.get(sid, {})
+        for metric, delta in (("cpu_usage", "cpu_delta"), ("memory_usage", "mem_delta")):
+            value, previous = item[metric], prev.get(metric)
+            item[delta] = round(value - previous, 2) if None not in (value, previous) else None
         server_last_metrics[sid] = item
     return recent_activity
 
 
 def _build_recent_activity():
-    recent_activity = []
-    recent_timestamps = list(
+    recent_timestamps = (
         MetricSample.objects.values_list("timestamp", flat=True)
         .distinct()
-        .order_by("-timestamp")[:15],
+        .order_by("-timestamp")[:15]
     )
-    for ts in recent_timestamps:
-        samples_at_ts = MetricSample.objects.filter(
-            timestamp=ts,
-        ).select_related("server")
-        server_map = {}
-        for sample in samples_at_ts:
-            sid = sample.server_id
-            if sid not in server_map:
-                server_map[sid] = {
-                    "server_name": sample.server.server_name,
-                    "hostname": sample.server.hostname,
-                    "status": sample.server.status,
-                    "metrics": {},
-                }
-            server_map[sid]["metrics"][sample.metric_name] = float(sample.value)
+    samples = (
+        MetricSample.objects.filter(timestamp__in=recent_timestamps)
+        .order_by("-timestamp", "server_id", "pk")
+        .values_list(
+            "timestamp", "server_id", "server__server_name", "server__hostname",
+            "metric_name", "value",
+        )
+    )
+    readings = {}
+    for timestamp, server_id, server_name, hostname, metric_name, value in samples.iterator():
+        reading = readings.setdefault(
+            (timestamp, server_id),
+            {"server_name": server_name, "hostname": hostname, "metrics": {}},
+        )
+        reading["metrics"][metric_name] = float(value)
 
-        for sid, sinfo in server_map.items():
-            recent_activity.append(_parse_activity_item(ts, sid, sinfo))
-
-    return _annotate_activity_deltas(recent_activity)
+    return _annotate_activity_deltas([
+        _parse_activity_item(timestamp, server_id, reading)
+        for (timestamp, server_id), reading in readings.items()
+    ])
 
 
 class DashboardStatsView(APIView):
@@ -203,11 +194,7 @@ class DashboardStatsView(APIView):
 class ServerViewSet(ModelViewSet):
     """ViewSet for managing servers, connection tests, and metrics."""
 
-    queryset = (
-        Server.objects.all()
-        .prefetch_related("alerts", "metric_samples")
-        .order_by("server_name")
-    )
+    queryset = Server.objects.order_by("server_name")
     serializer_class = ServerSerializer
     permission_classes = [IsViewerRole]
 
@@ -357,15 +344,9 @@ class ServerViewSet(ModelViewSet):
         """
         server = self.get_object()
         if "range" not in request.query_params:
-            samples = MetricSample.objects.filter(server=server).order_by(
-                "-timestamp",
-            )
+            samples = MetricSample.objects.filter(server=server)
             return Response(
-                MetricSampleSerializer(
-                    samples,
-                    many=True,
-                    context={"request": request},
-                ).data,
+                serialize_recent_samples(samples, request),
                 status=status.HTTP_200_OK,
             )
         range_param = request.query_params.get("range", "24h").lower()
@@ -388,8 +369,9 @@ class ServerViewSet(ModelViewSet):
             server=server, timestamp__gte=since,
         ).order_by("timestamp")
 
-        # Fallback: if no samples in specific window, get latest samples up to 300
-        if not samples.exists():
+        # Mark fallback readings so reports can disclose their actual coverage.
+        outside_requested_range = not samples.exists()
+        if outside_requested_range:
             distinct_times = (
                 MetricSample.objects.filter(server=server)
                 .values_list("timestamp", flat=True)
@@ -402,7 +384,7 @@ class ServerViewSet(ModelViewSet):
 
         # Group by timestamp
         grouped = {}
-        for sample in samples:
+        for sample in samples.iterator():
             ts_key = sample.timestamp.isoformat()
             if ts_key not in grouped:
                 grouped[ts_key] = {}
@@ -429,15 +411,9 @@ class ServerViewSet(ModelViewSet):
                     break
             disk_series.append(disk_val)
 
-            rx_kb = 0.0
-            tx_kb = 0.0
-            for k, v in metric_map.items():
-                if k.startswith("network_receive_rate:"):
-                    rx_kb = round(v / 1024, 2)
-                elif k.startswith("network_transmit_rate:"):
-                    tx_kb = round(v / 1024, 2)
-            net_rx_series.append(rx_kb)
-            net_tx_series.append(tx_kb)
+            _, receive, transmit = get_network_rates(metric_map)
+            net_rx_series.append(round(receive / BYTES_PER_KIBIBYTE, 2))
+            net_tx_series.append(round(transmit / BYTES_PER_KIBIBYTE, 2))
 
         latest_cpu_delta = (
             round(cpu_series[-1] - cpu_series[-2], 2)
@@ -477,6 +453,8 @@ class ServerViewSet(ModelViewSet):
                 "disk": disk_series,
                 "network_rx": net_rx_series,
                 "network_tx": net_tx_series,
+                "network_rate_unit": NETWORK_RATE_UNIT,
+                "outside_requested_range": outside_requested_range and bool(labels),
                 "deltas": {
                     "cpu": latest_cpu_delta,
                     "memory": latest_mem_delta,
@@ -512,7 +490,7 @@ class ServerViewSet(ModelViewSet):
             samples = samples.filter(server_id__in=selected_server_ids)
 
         grouped = {}
-        for sample in samples:
+        for sample in samples.iterator():
             timestamp_group = grouped.setdefault(sample.timestamp, {})
             server_metrics = timestamp_group.setdefault(sample.server_id, {})
             server_metrics[sample.metric_name] = float(sample.value)
@@ -537,21 +515,18 @@ class ServerViewSet(ModelViewSet):
                     if metric_name in metrics:
                         values[key].append(metrics[metric_name])
 
-                for key, prefix, divisor in (
-                    ("disk", "disk_usage:", 1),
-                    ("network_rx", "network_receive_rate:", 1024),
-                    ("network_tx", "network_transmit_rate:", 1024),
-                ):
-                    metric_value = next(
-                        (
-                            value / divisor
-                            for name, value in metrics.items()
-                            if name.startswith(prefix)
-                        ),
-                        None,
-                    )
-                    if metric_value is not None:
-                        values[key].append(metric_value)
+                disk = next(
+                    (value for name, value in metrics.items() if name.startswith("disk_usage:")),
+                    None,
+                )
+                if disk is not None:
+                    values["disk"].append(disk)
+                interface, receive, transmit = get_network_rates(metrics)
+                if interface is not None:
+                    if f"network_receive_rate:{interface}" in metrics:
+                        values["network_rx"].append(receive / BYTES_PER_KIBIBYTE)
+                    if f"network_transmit_rate:{interface}" in metrics:
+                        values["network_tx"].append(transmit / BYTES_PER_KIBIBYTE)
 
             labels.append(timestamp.isoformat())
             for key, values_for_metric in values.items():
@@ -574,6 +549,7 @@ class ServerViewSet(ModelViewSet):
                 ),
                 "labels": labels,
                 **series,
+                "network_rate_unit": NETWORK_RATE_UNIT,
                 "deltas": {
                     "cpu": latest_delta(series["cpu"]),
                     "memory": latest_delta(series["memory"]),
@@ -593,13 +569,9 @@ class ServerViewSet(ModelViewSet):
         samples = MetricSample.objects.filter(
             server=server,
             metric_name=metric,
-        ).order_by("-timestamp")
+        )
         return Response(
-            MetricSampleSerializer(
-                samples,
-                many=True,
-                context={"request": request},
-            ).data,
+            serialize_recent_samples(samples, request),
             status=status.HTTP_200_OK,
         )
 

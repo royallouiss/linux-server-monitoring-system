@@ -7,8 +7,8 @@ from linux_server_monitoring_system.monitoring.models import MetricSample
 from linux_server_monitoring_system.servers.models import Server
 from linux_server_monitoring_system.users.permissions import IsViewerRole
 
-from .serializers import MetricSampleSerializer
 from .serializers import ServerSerializer
+from .serializers import serialize_recent_samples
 
 
 class ServerViewSet(ReadOnlyModelViewSet):
@@ -20,17 +20,11 @@ class ServerViewSet(ReadOnlyModelViewSet):
     @action(detail=True, methods=["get"], url_path="metrics")
     def metrics(self, request, pk=None):
         server = self.get_object()
-        metrics = MetricSample.objects.filter(server=server).order_by("-timestamp")
-
-        serializer = MetricSampleSerializer(
-            metrics,
-            many=True,
-            context={"request": request},
-        )
+        metrics = MetricSample.objects.filter(server=server)
 
         return Response(
             status=status.HTTP_200_OK,
-            data=serializer.data,
+            data=serialize_recent_samples(metrics, request),
         )
 
     @action(
@@ -44,15 +38,9 @@ class ServerViewSet(ReadOnlyModelViewSet):
         metrics = MetricSample.objects.filter(
             server=server,
             metric_name=metric,
-        ).order_by("-timestamp")
-
-        serializer = MetricSampleSerializer(
-            metrics,
-            many=True,
-            context={"request": request},
         )
 
         return Response(
             status=status.HTTP_200_OK,
-            data=serializer.data,
+            data=serialize_recent_samples(metrics, request),
         )

@@ -52,3 +52,15 @@ class MetricSampleSerializer(serializers.ModelSerializer):
             "timestamp",
         ]
         read_only_fields = ["id"]
+
+
+RAW_SAMPLE_LIMIT = 1000
+
+
+def serialize_recent_samples(samples, request):
+    """Keep raw telemetry responses as bounded, newest-first arrays."""
+    return MetricSampleSerializer(
+        samples.order_by("-timestamp", "-pk")[:RAW_SAMPLE_LIMIT],
+        many=True,
+        context={"request": request},
+    ).data

@@ -136,7 +136,11 @@ Inter-|   Receive                                                |  Transmit
     @patch(
         "linux_server_monitoring_system.monitoring.collectors.network.time.sleep"
     )
-    def test_collect_calculates_network_rates(self, mock_sleep):
+    @patch(
+        "linux_server_monitoring_system.monitoring.collectors.network.time.monotonic",
+        side_effect=[10.0, 12.0],
+    )
+    def test_collect_calculates_network_rates(self, mock_clock, mock_sleep):
         class FakeSSHService:
             def __init__(self):
                 self.call_count = 0
@@ -165,6 +169,7 @@ Inter-|   Receive                                                |  Transmit
         result = collector.collect()
 
         mock_sleep.assert_called_once_with(1)
+        self.assertEqual(mock_clock.call_count, 2)
 
         self.assertEqual(
             result["eth0"]["received_bytes"],
@@ -178,12 +183,12 @@ Inter-|   Receive                                                |  Transmit
 
         self.assertEqual(
             result["eth0"]["receive_rate"],
-            500000.0,
+            250000.0,
         )
 
         self.assertEqual(
             result["eth0"]["transmit_rate"],
-            200000.0,
+            100000.0,
         )
 
     def test_calculate_rates_handles_counter_reset(self):

@@ -161,7 +161,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const container = document.getElementById('dashboard-toast-container');
     if (!container) return;
 
-    const toastId = 'toast-' + Date.now();
     const bgClass =
       type === 'success' ? 'bg-success text-white' :
       type === 'danger' ? 'bg-danger text-white' :
@@ -175,24 +174,23 @@ document.addEventListener('DOMContentLoaded', () => {
       'bi-info-circle-fill';
 
     const toastHtml = `
-      <div id="${toastId}" class="toast align-items-center ${bgClass} border-0 show shadow-lg" role="alert" aria-live="assertive" aria-atomic="true">
+      <div class="toast align-items-center ${bgClass} border-0 show shadow-lg" role="alert" aria-live="assertive" aria-atomic="true">
         <div class="d-flex">
           <div class="toast-body d-flex align-items-center gap-2">
             <i class="bi ${icon} fs-6"></i>
-            <span>${message}</span>
+            <span></span>
           </div>
           <button type="button" class="btn-close ${type === 'warning' ? '' : 'btn-close-white'} me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
         </div>
       </div>
     `;
     container.insertAdjacentHTML('beforeend', toastHtml);
+    const item = container.lastElementChild;
+    item.querySelector('.toast-body span').textContent = message;
 
     setTimeout(() => {
-      const item = document.getElementById(toastId);
-      if (item) {
-        item.classList.remove('show');
-        setTimeout(() => item.remove(), 400);
-      }
+      item.classList.remove('show');
+      setTimeout(() => item.remove(), 400);
     }, 4500);
   }
 
@@ -230,12 +228,12 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function escapeHtml(str) {
-    if (!str) return '';
-    return String(str)
+    return String(str ?? '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   // Helper: 30s Delta Variation Formatting
@@ -246,12 +244,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const abs = Math.abs(delta).toFixed(2);
     if (delta > 0) {
       const cls = invertSemantic ? 'badge-delta-down' : 'badge-delta-up';
-      return `<span class="badge-delta ${cls} font-monospace" title="30s variation: +${abs}${unit}"><i class="bi bi-arrow-up-short"></i>+${abs}${unit}</span>`;
+      return `<span class="badge-delta ${cls} font-monospace" title="Change from previous reading: +${abs}${unit}"><i class="bi bi-arrow-up-short"></i>+${abs}${unit}</span>`;
     } else if (delta < 0) {
       const cls = invertSemantic ? 'badge-delta-up' : 'badge-delta-down';
-      return `<span class="badge-delta ${cls} font-monospace" title="30s variation: -${abs}${unit}"><i class="bi bi-arrow-down-short"></i>-${abs}${unit}</span>`;
+      return `<span class="badge-delta ${cls} font-monospace" title="Change from previous reading: -${abs}${unit}"><i class="bi bi-arrow-down-short"></i>-${abs}${unit}</span>`;
     } else {
-      return `<span class="badge-delta badge-delta-neutral font-monospace" title="30s variation: 0.00${unit}"><i class="bi bi-dash"></i>0.00${unit}</span>`;
+      return `<span class="badge-delta badge-delta-neutral font-monospace" title="Change from previous reading: 0.00${unit}"><i class="bi bi-dash"></i>0.00${unit}</span>`;
     }
   }
 
@@ -386,21 +384,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (el.statOnlineSub) {
       el.statOnlineSub.innerHTML = `
-        <span class="badge ${stats.offline_servers > 0 ? 'bg-warning text-dark' : 'bg-success'}">${stats.healthy_percent}%</span>
+        <span class="badge ${stats.offline_servers > 0 ? 'bg-warning text-dark' : 'bg-success'}">${Number(stats.healthy_percent)}%</span>
         <span>${stats.offline_servers > 0 ? 'Degraded fleet' : 'Operating normally'}</span>
       `;
     }
 
     if (el.statOfflineSub) {
       el.statOfflineSub.innerHTML = `
-        <span class="badge ${stats.offline_servers > 0 ? 'bg-danger' : 'bg-secondary'}">${stats.offline_servers} Issues</span>
+        <span class="badge ${stats.offline_servers > 0 ? 'bg-danger' : 'bg-secondary'}">${Number(stats.offline_servers)} Issues</span>
         <span>${stats.offline_servers > 0 ? 'Requires attention' : 'All responsive'}</span>
       `;
     }
 
     if (el.statAlertsSub) {
       el.statAlertsSub.innerHTML = `
-        <span class="badge ${stats.critical_alerts > 0 ? 'bg-danger' : 'bg-secondary'}">${stats.critical_alerts} Critical</span>
+        <span class="badge ${stats.critical_alerts > 0 ? 'bg-danger' : 'bg-secondary'}">${Number(stats.critical_alerts)} Critical</span>
         <span>${stats.active_alerts > 0 ? 'Active incidents' : 'All clear'}</span>
       `;
     }
@@ -450,19 +448,19 @@ document.addEventListener('DOMContentLoaded', () => {
         const cpuPill = m && m.cpu ? renderDeltaPill(m.cpu.delta, '%') : '';
         const memPill = m && m.memory ? renderDeltaPill(m.memory.delta, '%') : '';
         const diskPill = m && m.disk ? renderDeltaPill(m.disk.delta, '%') : '';
-        const rxPill = m && m.network ? renderDeltaPill(m.network.rx_delta_kbps, ' KB/s') : '';
+        const rxPill = m && m.network ? renderDeltaPill(m.network.rx_delta_kib_per_second, ' KiB/s') : '';
 
         const cpuVal = m && m.cpu ? `${m.cpu.usage_percent}%` : '0.0%';
         const memVal = m && m.memory ? `${m.memory.usage_percent}%` : '0.0%';
         const diskVal = m && m.disk ? `${m.disk.usage_percent}%` : '0.0%';
-        const rxVal = m && m.network ? `${m.network.receive_rate_kbps} KB/s` : '0.0 KB/s';
+        const rxVal = m && m.network ? `${m.network.receive_rate_kib_per_second} KiB/s` : '0.0 KiB/s';
 
         el.liveRefreshMetrics.innerHTML = `
           <span class="badge badge-soft-info"><i class="bi bi-server me-1"></i>${escapeHtml(s.server_name)}</span>
-          <span class="badge bg-dark border border-secondary text-light font-monospace">CPU: ${cpuVal} ${cpuPill}</span>
-          <span class="badge bg-dark border border-secondary text-light font-monospace">RAM: ${memVal} ${memPill}</span>
-          <span class="badge bg-dark border border-secondary text-light font-monospace">Disk: ${diskVal} ${diskPill}</span>
-          <span class="badge bg-dark border border-secondary text-light font-monospace">Net RX: ${rxVal} ${rxPill}</span>
+          <span class="badge bg-dark border border-secondary text-light font-monospace">CPU: ${escapeHtml(cpuVal)} ${cpuPill}</span>
+          <span class="badge bg-dark border border-secondary text-light font-monospace">RAM: ${escapeHtml(memVal)} ${memPill}</span>
+          <span class="badge bg-dark border border-secondary text-light font-monospace">Disk: ${escapeHtml(diskVal)} ${diskPill}</span>
+          <span class="badge bg-dark border border-secondary text-light font-monospace">Net RX: ${escapeHtml(rxVal)} ${rxPill}</span>
         `;
       } else {
         el.liveRefreshMetrics.innerHTML = '<span class="text-muted font-monospace">Waiting for active telemetry...</span>';
@@ -511,11 +509,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const relativeCheck = formatRelativeTime(server.last_check_at);
 
       const alertBadge = server.active_alerts_count > 0
-        ? `<span class="badge bg-warning text-dark"><i class="bi bi-bell-fill me-1"></i>${server.active_alerts_count}</span>`
+        ? `<span class="badge bg-warning text-dark"><i class="bi bi-bell-fill me-1"></i>${Number(server.active_alerts_count)}</span>`
         : `<span class="badge badge-soft-success"><i class="bi bi-shield-check me-1"></i>Clean</span>`;
 
       return `
-        <tr data-server-id="${server.id}" class="server-analysis-row ${state.selectedServerIds.includes(server.id) ? 'analysis-selected' : ''}" tabindex="0" role="button" aria-label="Select ${escapeHtml(server.server_name)} for analysis">
+        <tr data-server-id="${Number(server.id)}" class="server-analysis-row ${state.selectedServerIds.includes(server.id) ? 'analysis-selected' : ''}" tabindex="0" role="button" aria-label="Select ${escapeHtml(server.server_name)} for analysis">
           <td>
             <div class="server-title">
               <span>${escapeHtml(server.server_name)}</span>
@@ -526,23 +524,23 @@ document.addEventListener('DOMContentLoaded', () => {
           </td>
           <td>${statusBadge}</td>
           <td>
-            <span class="small font-monospace" title="${server.last_check_at || ''}">${relativeCheck}</span>
+            <span class="small font-monospace" title="${escapeHtml(server.last_check_at)}">${relativeCheck}</span>
           </td>
           <td>${alertBadge}</td>
           <td class="text-center">
             <label class="server-analysis-check" title="Include this server in Total Analysis">
-              <input type="checkbox" class="form-check-input server-analysis-checkbox" data-id="${server.id}" ${state.selectedServerIds.includes(server.id) ? 'checked' : ''} aria-label="Analyze ${escapeHtml(server.server_name)}">
+              <input type="checkbox" class="form-check-input server-analysis-checkbox" data-id="${Number(server.id)}" ${state.selectedServerIds.includes(server.id) ? 'checked' : ''} aria-label="Analyze ${escapeHtml(server.server_name)}">
             </label>
           </td>
           <td class="text-end">
             <div class="btn-group btn-group-sm">
-              <button class="btn btn-outline-primary btn-server-details" data-id="${server.id}" title="View Telemetry">
+              <button class="btn btn-outline-primary btn-server-details" data-id="${Number(server.id)}" title="View Telemetry">
                 <i class="bi bi-eye-fill"></i>
               </button>
-              ${canOperate ? `<button class="btn btn-outline-secondary btn-server-test" data-id="${server.id}" title="Quick Test SSH">
+              ${canOperate ? `<button class="btn btn-outline-secondary btn-server-test" data-id="${Number(server.id)}" title="Quick Test SSH">
                 <i class="bi bi-plug-fill"></i>
               </button>
-              <button class="btn btn-outline-success btn-server-collect" data-id="${server.id}" title="Collect Metrics Now">
+              <button class="btn btn-outline-success btn-server-collect" data-id="${Number(server.id)}" title="Collect Metrics Now">
                 <i class="bi bi-arrow-repeat"></i>
               </button>` : ''}
             </div>
@@ -633,13 +631,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const currentVal = el.chartServerSelect.value;
-    const optionsHtml = state.servers.map(s => `
-      <option value="${s.id}" ${s.id === state.selectedServerId ? 'selected' : ''}>
-        ${escapeHtml(s.server_name)} (${s.hostname})
-      </option>
-    `).join('');
-
-    el.chartServerSelect.innerHTML = optionsHtml;
+    el.chartServerSelect.replaceChildren(...state.servers.map(
+      s => new Option(`${s.server_name} (${s.hostname})`, s.id, false, s.id === state.selectedServerId),
+    ));
 
     if (!state.selectedServerId && state.servers.length > 0) {
       state.selectedServerId = state.servers[0].id;
@@ -699,13 +693,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (el.badgeCpu) el.badgeCpu.textContent = `${Number(latestCpu).toFixed(1)}%`;
     if (el.badgeMem) el.badgeMem.textContent = `${Number(latestMem).toFixed(1)}%`;
     if (el.badgeDisk) el.badgeDisk.textContent = `${Number(latestDisk).toFixed(1)}%`;
-    if (el.badgeNet) el.badgeNet.textContent = `↓${Number(latestNetRx).toFixed(1)} ↑${Number(latestNetTx).toFixed(1)} KB/s`;
+    if (el.badgeNet) el.badgeNet.textContent = `↓${Number(latestNetRx).toFixed(1)} ↑${Number(latestNetTx).toFixed(1)} KiB/s`;
 
     if (data.deltas) {
       updateDeltaBadgeEl(el.deltaCpuBadge, data.deltas.cpu, '%');
       updateDeltaBadgeEl(el.deltaMemBadge, data.deltas.memory, '%');
       updateDeltaBadgeEl(el.deltaDiskBadge, data.deltas.disk, '%');
-      updateDeltaBadgeEl(el.deltaNetBadge, data.deltas.network_rx, ' KB/s');
+      updateDeltaBadgeEl(el.deltaNetBadge, data.deltas.network_rx, ' KiB/s');
     }
 
     const pointRadius = (data.cpu || []).length > 60 ? 2 : 4;
@@ -808,7 +802,7 @@ document.addEventListener('DOMContentLoaded', () => {
           labels: formattedLabels,
           datasets: [
             {
-              label: 'Average Receive Rate (KB/s)',
+              label: 'Average Receive Rate (KiB/s)',
               data: data.network_rx || [],
               borderColor: '#0ea5e9',
               backgroundColor: 'rgba(14, 165, 233, 0.1)',
@@ -819,7 +813,7 @@ document.addEventListener('DOMContentLoaded', () => {
               pointHoverRadius: 6,
             },
             {
-              label: 'Average Transmit Rate (KB/s)',
+              label: 'Average Transmit Rate (KiB/s)',
               data: data.network_tx || [],
               borderColor: '#a855f7',
               backgroundColor: 'rgba(168, 85, 247, 0.1)',
@@ -831,7 +825,7 @@ document.addEventListener('DOMContentLoaded', () => {
             },
           ],
         },
-        options: createChartOptions(theme, ' KB/s', null, 'network'),
+        options: createChartOptions(theme, ' KiB/s', null, 'network'),
       });
     }
   }
@@ -843,7 +837,7 @@ document.addEventListener('DOMContentLoaded', () => {
       cpu: { title: 'CPU Utilization', unit: '%', color: '#6366f1', values: state.chartData.cpu || [] },
       memory: { title: 'Memory Usage', unit: '%', color: '#10b981', values: state.chartData.memory || [] },
       disk: { title: 'Disk Usage', unit: '%', color: '#f59e0b', values: state.chartData.disk || [] },
-      network: { title: 'Network Traffic', unit: ' KB/s', color: '#0ea5e9', values: state.chartData.network_rx || [] },
+      network: { title: 'Network Traffic', unit: ' KiB/s', color: '#0ea5e9', values: state.chartData.network_rx || [] },
     };
     const definition = definitions[chartKey];
     if (!definition) return;
@@ -867,8 +861,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const theme = getChartThemeColors();
     const datasets = chartKey === 'network'
       ? [
-        { label: 'Receive Rate (KB/s)', data: state.chartData.network_rx || [], borderColor: '#0ea5e9', backgroundColor: 'rgba(14, 165, 233, 0.12)' },
-        { label: 'Transmit Rate (KB/s)', data: state.chartData.network_tx || [], borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.12)' },
+        { label: 'Receive Rate (KiB/s)', data: state.chartData.network_rx || [], borderColor: '#0ea5e9', backgroundColor: 'rgba(14, 165, 233, 0.12)' },
+        { label: 'Transmit Rate (KiB/s)', data: state.chartData.network_tx || [], borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.12)' },
       ]
       : [{ label: definition.title, data: definition.values, borderColor: definition.color, backgroundColor: `${definition.color}26` }];
 
@@ -984,7 +978,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (el.alertsEmptyState) el.alertsEmptyState.classList.add('d-none');
 
     const alertsHtml = filtered.map(alert => {
-      const severityClass = (alert.severity || '').toLowerCase();
+      const severityClass = alert.severity === 'CRITICAL' ? 'critical'
+        : alert.severity === 'WARNING' ? 'warning' : 'info';
       const severityBadge =
         alert.severity === 'CRITICAL' ? '<span class="badge bg-danger">CRITICAL</span>' :
         alert.severity === 'WARNING' ? '<span class="badge bg-warning text-dark">WARNING</span>' :
@@ -998,13 +993,13 @@ document.addEventListener('DOMContentLoaded', () => {
       if (alert.status === 'RESOLVED') {
         resolveBtn = `<span class="text-muted small"><i class="bi bi-check2-all text-success me-1"></i>Resolved</span>`;
       } else if (canManageAlerts && alert.status === 'ACTIVE') {
-        resolveBtn = `<button class="btn btn-sm btn-outline-success btn-resolve-alert" data-id="${alert.id}">
+        resolveBtn = `<button class="btn btn-sm btn-outline-success btn-resolve-alert" data-id="${Number(alert.id)}">
           <i class="bi bi-check-lg me-1"></i> Resolve
         </button>`;
       }
 
       return `
-        <div class="alert-item-card ${severityClass}" id="alert-card-${alert.id}">
+        <div class="alert-item-card ${severityClass}" id="alert-card-${Number(alert.id)}">
           <div class="d-flex align-items-start gap-3 flex-grow-1">
             <div class="mt-1">
               ${severityBadge}
@@ -1067,54 +1062,12 @@ document.addEventListener('DOMContentLoaded', () => {
         el.activityHistoryToggle.classList.add('d-none');
         el.activityHistoryToggle.setAttribute('aria-expanded', 'false');
       }
-      if (state.servers.length === 0) {
-        el.activityTableBody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-3">No monitoring activity recorded yet.</td></tr>';
-        return;
-      }
-
-      // Fallback to current server fleet state
-      const rows = state.servers.map(s => {
-        const isUp = s.status === 'UP';
-        const resultBadge = isUp
-          ? '<span class="badge badge-soft-success font-monospace"><i class="bi bi-check2 me-1"></i>200 OK</span>'
-          : `<span class="badge badge-soft-danger font-monospace" title="${escapeHtml(s.last_error)}"><i class="bi bi-x me-1"></i>Failed</span>`;
-        const m = s.latest_metrics;
-        const cpuV = m && m.cpu ? m.cpu.usage_percent : 0;
-        const memV = m && m.memory ? m.memory.usage_percent : 0;
-        const diskV = m && m.disk ? m.disk.usage_percent : 0;
-        const rxV = m && m.network ? m.network.receive_rate_kbps : 0;
-        const cpuDeltaPill = renderDeltaPill(m && m.cpu ? m.cpu.delta : 0, '%');
-        const memDeltaPill = renderDeltaPill(m && m.memory ? m.memory.delta : 0, '%');
-
-        return `
-          <tr>
-            <td class="font-monospace small">${s.last_check_at ? new Date(s.last_check_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'Just now'}</td>
-            <td class="fw-bold">${escapeHtml(s.server_name)} <span class="text-muted small font-monospace">(${escapeHtml(s.hostname)})</span></td>
-            <td>${isUp ? '<span class="status-dot online me-1"></span> ONLINE' : '<span class="status-dot offline me-1"></span> OFFLINE'}</td>
-            <td class="font-monospace small">
-              <span class="text-info">CPU: ${cpuV}%</span> | 
-              <span class="text-success">RAM: ${memV}%</span> | 
-              <span class="text-warning">Disk: ${diskV}%</span> | 
-              <span class="text-primary">Net: ${rxV} KB/s</span>
-            </td>
-            <td>
-              <div class="d-flex align-items-center gap-1">
-                ${cpuDeltaPill} ${memDeltaPill}
-              </div>
-            </td>
-            <td>${resultBadge}</td>
-          </tr>
-        `;
-      }).join('');
-      el.activityTableBody.innerHTML = rows;
+      el.activityTableBody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-3">No monitoring activity recorded yet.</td></tr>';
       return;
     }
 
     const renderActivityRow = (item, idx) => {
-      const isUp = item.status === 'UP';
-      const resultBadge = isUp
-        ? '<span class="badge badge-soft-success font-monospace"><i class="bi bi-check2-circle me-1"></i>200 OK</span>'
-        : `<span class="badge badge-soft-danger font-monospace" title="${escapeHtml(item.result || 'Poll failed')}"><i class="bi bi-x-circle me-1"></i>Failed</span>`;
+      const resultBadge = '<span class="badge badge-soft-success font-monospace"><i class="bi bi-check2-circle me-1"></i>Recorded</span>';
 
       const d = item.timestamp ? new Date(item.timestamp) : null;
       const timeStr = d && !isNaN(d.getTime())
@@ -1125,8 +1078,9 @@ document.addEventListener('DOMContentLoaded', () => {
         : '';
 
       const flashClass = (idx === 0 && isLiveRefresh) ? 'row-flash' : '';
-      const cpuDeltaPill = renderDeltaPill(item.cpu_delta || 0, '%');
-      const memDeltaPill = renderDeltaPill(item.mem_delta || 0, '%');
+      const cpuDeltaPill = item.cpu_delta == null ? '' : renderDeltaPill(item.cpu_delta, '%');
+      const memDeltaPill = item.mem_delta == null ? '' : renderDeltaPill(item.mem_delta, '%');
+      const metricText = (value, unit) => Number.isFinite(value) ? `${value}${unit}` : '—';
 
       return `
         <tr class="${flashClass}">
@@ -1137,12 +1091,12 @@ document.addEventListener('DOMContentLoaded', () => {
             ${escapeHtml(item.server_name)} 
             <span class="text-muted small font-monospace">(${escapeHtml(item.hostname)})</span>
           </td>
-          <td>${isUp ? '<span class="status-dot online me-1"></span> ONLINE' : '<span class="status-dot offline me-1"></span> OFFLINE'}</td>
+          <td class="text-muted" title="Historical server status was not stored">—</td>
           <td class="font-monospace small">
-            <span class="text-info">CPU: ${item.cpu_usage}%</span> | 
-            <span class="text-success">RAM: ${item.memory_usage}%</span> | 
-            <span class="text-warning">Disk: ${item.disk_usage}%</span> | 
-            <span class="text-primary">Net: ${item.network_rx_kbps} KB/s</span>
+            <span class="text-info">CPU: ${metricText(item.cpu_usage, '%')}</span> |
+            <span class="text-success">RAM: ${metricText(item.memory_usage, '%')}</span> |
+            <span class="text-warning">Disk: ${metricText(item.disk_usage, '%')}</span> |
+            <span class="text-primary">Net: ${metricText(item.network_rx_kib_per_second, ' KiB/s')}</span>
           </td>
           <td>
             <div class="d-flex align-items-center gap-1">
@@ -1230,12 +1184,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Network
     if (el.modalNetIface) el.modalNetIface.textContent = m && m.network ? m.network.interface : 'eth0';
-    if (el.modalNetRx) el.modalNetRx.textContent = m && m.network ? `${m.network.receive_rate_kbps} KB/s` : '0 KB/s';
-    if (el.modalNetTx) el.modalNetTx.textContent = m && m.network ? `${m.network.transmit_rate_kbps} KB/s` : '0 KB/s';
+    if (el.modalNetRx) el.modalNetRx.textContent = m && m.network ? `${m.network.receive_rate_kib_per_second} KiB/s` : '0 KiB/s';
+    if (el.modalNetTx) el.modalNetTx.textContent = m && m.network ? `${m.network.transmit_rate_kib_per_second} KiB/s` : '0 KiB/s';
     if (el.modalNetTotal) {
-      const rxMb = m && m.network ? (m.network.received_bytes / (1024 * 1024)).toFixed(1) : 0;
-      const txMb = m && m.network ? (m.network.transmitted_bytes / (1024 * 1024)).toFixed(1) : 0;
-      el.modalNetTotal.textContent = `RX: ${rxMb} MB | TX: ${txMb} MB`;
+      const rxMib = m && m.network ? (m.network.received_bytes / (1024 * 1024)).toFixed(1) : 0;
+      const txMib = m && m.network ? (m.network.transmitted_bytes / (1024 * 1024)).toFixed(1) : 0;
+      el.modalNetTotal.textContent = `RX: ${rxMib} MiB | TX: ${txMib} MiB`;
     }
 
     if (el.modalResourceSummary) {
@@ -1306,20 +1260,27 @@ document.addEventListener('DOMContentLoaded', () => {
       receive: average(data.network_rx),
       transmit: average(data.network_tx),
     };
+    const reportReading = (value, unit) => value === null ? 'Unavailable' : `${value.toFixed(2)}${unit}`;
     const lines = [
       'Linux Server Monitor - Server Report',
       `Server: ${server.server_name}`,
       `Hostname: ${server.hostname}`,
       `Report period: ${range}`,
       `Generated: ${new Date().toLocaleString()}`,
-      collectionMessage,
+      data.outside_requested_range
+        ? 'No readings in the selected period. Showing the latest available readings.'
+        : collectionMessage,
+      ...(data.labels.length ? [
+        `Recorded from: ${new Date(data.labels[0]).toLocaleString()}`,
+        `Recorded through: ${new Date(data.labels[data.labels.length - 1]).toLocaleString()}`,
+      ] : ['No readings recorded.']),
       '',
       'Average readings',
-      `CPU utilization: ${averages.cpu.toFixed(2)}%`,
-      `Memory utilization: ${averages.memory.toFixed(2)}%`,
-      `Disk utilization: ${averages.disk.toFixed(2)}%`,
-      `Network receive: ${averages.receive.toFixed(2)} KB/s`,
-      `Network transmit: ${averages.transmit.toFixed(2)} KB/s`,
+      `CPU utilization: ${reportReading(averages.cpu, '%')}`,
+      `Memory utilization: ${reportReading(averages.memory, '%')}`,
+      `Disk utilization: ${reportReading(averages.disk, '%')}`,
+      `Network receive: ${reportReading(averages.receive, ' KiB/s')}`,
+      `Network transmit: ${reportReading(averages.transmit, ' KiB/s')}`,
       '',
       `Samples captured: ${data.labels.length}`,
       `Current status: ${server.status}`,
@@ -1332,18 +1293,18 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!pdfBlob.size) throw new Error('The generated report is empty.');
     const blobUrl = URL.createObjectURL(pdfBlob);
     const filename = `${server.server_name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${range}-report.pdf`;
+    if (state.reportBlobUrl) URL.revokeObjectURL(state.reportBlobUrl);
     state.reportBlobUrl = blobUrl;
     state.reportFilename = filename;
     if (el.reportPdfFrame && el.reportPreviewModal) {
       el.reportPdfFrame.src = blobUrl;
       bootstrap.Modal.getOrCreateInstance(el.reportPreviewModal).show();
     }
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
   }
 
   function average(values) {
-    const valid = (values || []).filter(value => typeof value === 'number');
-    return valid.length ? valid.reduce((sum, value) => sum + value, 0) / valid.length : 0;
+    const valid = (values || []).filter(Number.isFinite);
+    return valid.length ? valid.reduce((sum, value) => sum + value, 0) / valid.length : null;
   }
 
   // ================= REFRESH ORCHESTRATION =================
@@ -1589,7 +1550,7 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         const res = await testServerSSH(state.selectedServerId);
         if (el.modalSshOutput) {
-          el.modalSshOutput.innerHTML = `[${new Date().toLocaleTimeString()}] Result: ${res.success ? 'SUCCESS' : 'FAILED'}\nStatus: ${res.status}\nMessage: ${res.message}\nRemote Hostname: ${res.hostname || 'N/A'}\nLast Checked: ${res.last_check_at || 'Now'}`;
+          el.modalSshOutput.textContent = `[${new Date().toLocaleTimeString()}] Result: ${res.success ? 'SUCCESS' : 'FAILED'}\nStatus: ${res.status}\nMessage: ${res.message}\nRemote Hostname: ${res.hostname || 'N/A'}\nLast Checked: ${res.last_check_at || 'Now'}`;
         }
         if (res.success) {
           showToast('SSH Connection Success', 'success');
