@@ -45,8 +45,10 @@ class TestUserAdmin:
         assert response.status_code == HTTPStatus.OK
 
     @pytest.fixture
-    def _force_allauth(self, settings):
+    def _force_allauth(self, settings, monkeypatch):
         settings.DJANGO_ADMIN_FORCE_ALLAUTH = True
+        settings.LOGIN_URL = "account_login"
+        monkeypatch.setattr(admin.site, "login", admin.site.login)
         # Reload the admin module to apply the setting change
         import linux_server_monitoring_system.users.admin as users_admin  # noqa: PLC0415
 

@@ -117,5 +117,11 @@
         <input type="submit" value="{% translate 'Sign In to Admin' %}">
       </div>
     </form>
+    <p class="admin-login-subtitle">
+      {% url 'admin:index' as admin_index %}
+      <a href="{% url 'account_login' %}{% if next and next != admin_index %}?next={{ next|urlencode }}{% endif %}">
+        {% translate "Sign in to the dashboard as an Operator or Viewer" %}
+      </a>
+    </p>
   </div>
 {% endblock %}

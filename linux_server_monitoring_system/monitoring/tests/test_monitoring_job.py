@@ -33,7 +33,7 @@ class MonitoringJobTests(SimpleTestCase):
         self,
         mock_monitoring_service,
     ):
-        server = Mock()
+        server = Mock(password="test-ssh-secret")
 
         mock_monitoring_service.for_server.side_effect = RuntimeError(
             "Monitoring failed."
@@ -71,7 +71,7 @@ class MonitoringJobTests(SimpleTestCase):
         self,
         mock_monitoring_service,
     ):
-        server = Mock()
+        server = Mock(password="test-ssh-secret")
 
         previous_success = datetime(
             2026,
@@ -85,12 +85,12 @@ class MonitoringJobTests(SimpleTestCase):
         server.last_success_at = previous_success
 
         mock_monitoring_service.for_server.side_effect = RuntimeError(
-            "SSH connection failed."
+            "SSH connection failed for test-ssh-secret."
         )
 
         with self.assertRaisesRegex(
             RuntimeError,
-            "SSH connection failed.",
+            "SSH connection failed for test-ssh-secret.",
         ):
             MonitoringJob.run(server)
 
@@ -102,5 +102,5 @@ class MonitoringJobTests(SimpleTestCase):
         )
         self.assertEqual(
             server.last_error,
-            "SSH connection failed.",
+            "SSH connection failed for [redacted].",
         )

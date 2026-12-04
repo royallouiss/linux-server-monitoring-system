@@ -2,14 +2,15 @@ from datetime import timedelta
 
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
-from rest_framework import permissions
 from rest_framework import status
 from rest_framework.decorators import action
+from rest_framework.permissions import SAFE_METHODS
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 
 from linux_server_monitoring_system.core.ssh import SSHService
+from linux_server_monitoring_system.core.ssh import redact_ssh_password
 from linux_server_monitoring_system.monitoring.jobs.monitoring import MonitoringJob
 from linux_server_monitoring_system.monitoring.api.serializers import (
     MetricSampleSerializer,
@@ -18,6 +19,9 @@ from linux_server_monitoring_system.monitoring.models import MetricSample
 from linux_server_monitoring_system.monitoring.api.serializers import MetricSampleSerializer
 from linux_server_monitoring_system.servers.models import Alert
 from linux_server_monitoring_system.servers.models import Server
+from linux_server_monitoring_system.users.permissions import IsAdminRole
+from linux_server_monitoring_system.users.permissions import IsOperatorRole
+from linux_server_monitoring_system.users.permissions import IsViewerRole
 
 from .serializers import AlertSerializer
 from .serializers import DashboardStatsSerializer
@@ -144,7 +148,7 @@ def _build_recent_activity():
 class DashboardStatsView(APIView):
     """Provides high-level aggregated metrics for the monitoring dashboard."""
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsViewerRole]
 
     @extend_schema(responses={200: DashboardStatsSerializer})
     def get(self, request, *args, **kwargs):
@@ -205,7 +209,20 @@ class ServerViewSet(ModelViewSet):
         .order_by("server_name")
     )
     serializer_class = ServerSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsViewerRole]
+
+    def get_permissions(self):
+        if self.request.method in SAFE_METHODS:
+            return super().get_permissions()
+        if self.action in {
+            "create",
+            "update",
+            "partial_update",
+            "test_connection",
+            "collect_metrics",
+        }:
+            return [IsOperatorRole()]
+        return [IsAdminRole()]
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -233,6 +250,7 @@ class ServerViewSet(ModelViewSet):
             username=server.username,
             password=server.password,
         )
+        message = redact_ssh_password(message, server.password)
 
         check_time = timezone.now()
 
@@ -274,7 +292,7 @@ class ServerViewSet(ModelViewSet):
                     "success": True,
                     "status": server.status,
                     "message": message,
-                    "hostname": output if cmd_ok else "",
+                    "hostname": redact_ssh_password(output, server.password) if cmd_ok else "",
                     "last_check_at": server.last_check_at,
                 },
                 status=status.HTTP_200_OK,
@@ -324,7 +342,7 @@ class ServerViewSet(ModelViewSet):
             return Response(
                 {
                     "success": False,
-                    "message": str(exc),
+                    "message": redact_ssh_password(str(exc), server.password),
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
@@ -591,9 +609,14 @@ class AlertViewSet(ModelViewSet):
 
     queryset = Alert.objects.all().select_related("server").order_by("-created_at")
     serializer_class = AlertSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsViewerRole]
 
-    def get_queryset(self):
+    def get_permissions(self):
+        if self.request.method in SAFE_METHODS:
+            return super().get_permissions()
+        return [IsAdminRole()]
+
+    def _sync_offline_alerts(self):
         for server in Server.objects.filter(status="DOWN"):
             alert = (
                 Alert.objects.filter(
@@ -617,6 +640,11 @@ class AlertViewSet(ModelViewSet):
             elif alert.message != (server.last_error or "Server is currently offline."):
                 alert.message = server.last_error or "Server is currently offline."
                 alert.save(update_fields=["message"])
+
+    def get_queryset(self):
+        # Offline alert reconciliation writes to the database.
+        if IsAdminRole().has_permission(self.request, self):
+            self._sync_offline_alerts()
 
         queryset = super().get_queryset()
         status_param = self.request.query_params.get("status")

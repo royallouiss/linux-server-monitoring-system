@@ -5,6 +5,7 @@ from rest_framework.viewsets import ReadOnlyModelViewSet
 
 from linux_server_monitoring_system.monitoring.models import MetricSample
 from linux_server_monitoring_system.servers.models import Server
+from linux_server_monitoring_system.users.permissions import IsViewerRole
 
 from .serializers import MetricSampleSerializer
 from .serializers import ServerSerializer
@@ -13,6 +14,7 @@ from .serializers import ServerSerializer
 class ServerViewSet(ReadOnlyModelViewSet):
     queryset = Server.objects.all()
     serializer_class = ServerSerializer
+    permission_classes = [IsViewerRole]
     lookup_field = "pk"
 
     @action(detail=True, methods=["get"], url_path="metrics")

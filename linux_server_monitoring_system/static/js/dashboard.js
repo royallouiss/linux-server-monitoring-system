@@ -6,7 +6,10 @@
 document.addEventListener('DOMContentLoaded', () => {
   // Only run on the dashboard page; this script is loaded site-wide via
   // base.html, and its 403 redirect loop would otherwise hijack the login page.
-  if (!document.getElementById('dashboard-app')) return;
+  const app = document.getElementById('dashboard-app');
+  if (!app) return;
+  const canOperate = app.dataset.canOperate === 'true';
+  const canManageAlerts = app.dataset.canManageAlerts === 'true';
 
   // Global Dashboard State
   const state = {
@@ -38,7 +41,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // DOM Elements Cache
   const el = {
-    app: document.getElementById('dashboard-app'),
+    app,
     statTotal: document.getElementById('stat-total-servers'),
     statOnline: document.getElementById('stat-online-servers'),
     statOffline: document.getElementById('stat-offline-servers'),
@@ -284,7 +287,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const res = await fetch(url, { credentials: 'same-origin', ...options });
     if (res.status === 401 || res.status === 403) {
       if (options.method === 'POST') return res;
-      window.location.href = `/accounts/login/?next=${encodeURIComponent(window.location.pathname)}`;
+      window.location.reload();
       throw new Error('Authentication required');
     }
     return res;
@@ -536,12 +539,12 @@ document.addEventListener('DOMContentLoaded', () => {
               <button class="btn btn-outline-primary btn-server-details" data-id="${server.id}" title="View Telemetry">
                 <i class="bi bi-eye-fill"></i>
               </button>
-              <button class="btn btn-outline-secondary btn-server-test" data-id="${server.id}" title="Quick Test SSH">
+              ${canOperate ? `<button class="btn btn-outline-secondary btn-server-test" data-id="${server.id}" title="Quick Test SSH">
                 <i class="bi bi-plug-fill"></i>
               </button>
               <button class="btn btn-outline-success btn-server-collect" data-id="${server.id}" title="Collect Metrics Now">
                 <i class="bi bi-arrow-repeat"></i>
-              </button>
+              </button>` : ''}
             </div>
           </td>
         </tr>
@@ -991,11 +994,14 @@ document.addEventListener('DOMContentLoaded', () => {
         alert.status === 'ACTIVE' ? '<span class="badge badge-soft-danger">ACTIVE</span>' :
         '<span class="badge badge-soft-success">RESOLVED</span>';
 
-      const resolveBtn = alert.status === 'ACTIVE'
-        ? `<button class="btn btn-sm btn-outline-success btn-resolve-alert" data-id="${alert.id}">
-             <i class="bi bi-check-lg me-1"></i> Resolve
-           </button>`
-        : `<span class="text-muted small"><i class="bi bi-check2-all text-success me-1"></i>Resolved</span>`;
+      let resolveBtn = '';
+      if (alert.status === 'RESOLVED') {
+        resolveBtn = `<span class="text-muted small"><i class="bi bi-check2-all text-success me-1"></i>Resolved</span>`;
+      } else if (canManageAlerts && alert.status === 'ACTIVE') {
+        resolveBtn = `<button class="btn btn-sm btn-outline-success btn-resolve-alert" data-id="${alert.id}">
+          <i class="bi bi-check-lg me-1"></i> Resolve
+        </button>`;
+      }
 
       return `
         <div class="alert-item-card ${severityClass}" id="alert-card-${alert.id}">
@@ -1274,13 +1280,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!server || !window.jspdf) throw new Error('PDF report tools are unavailable.');
 
     let collectionMessage = 'Readings are included up to the last active time.';
-    try {
-      const collection = await collectServerMetricsNow(serverId);
-      collectionMessage = collection.success
-        ? 'Latest reading included in this report.'
-        : 'Readings are included up to the last active time.';
-    } catch (error) {
-      collectionMessage = 'Readings are included up to the last active time.';
+    if (canOperate) {
+      try {
+        const collection = await collectServerMetricsNow(serverId);
+        if (collection.success) collectionMessage = 'Latest reading included in this report.';
+      } catch (error) {
+        // The report can still use stored readings.
+      }
     }
     const data = await fetchServerMetrics(serverId, range);
     const { jsPDF } = window.jspdf;

@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from linux_server_monitoring_system.core.ssh import redact_ssh_password
 from linux_server_monitoring_system.servers.models import Alert
 from linux_server_monitoring_system.servers.models import Server
 
@@ -159,6 +160,11 @@ class AlertSerializer(serializers.ModelSerializer):
         read_only=True,
     )
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["message"] = redact_ssh_password(data["message"], instance.server.password)
+        return data
+
     class Meta:
         model = Alert
         fields = [
@@ -213,12 +219,37 @@ class ServerSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+        read_only_fields = [
+            "status",
+            "last_check_at",
+            "last_success_at",
+            "last_error",
+            "created_at",
+            "updated_at",
+        ]
         extra_kwargs = {
             "password": {
                 "write_only": True,
                 "required": False,
+                "trim_whitespace": False,
+                "style": {"template": "rest_framework/ssh_password.html"},
             },
         }
+
+    def validate_password(self, value: str) -> str:
+        if not value.strip():
+            raise serializers.ValidationError("Enter an SSH password.")
+        return value
+
+    def validate(self, attrs):
+        if self.instance is None and "password" not in attrs:
+            raise serializers.ValidationError({"password": "An SSH password is required."})
+        return attrs
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["last_error"] = redact_ssh_password(data["last_error"], instance.password)
+        return data
 
     def get_active_alerts_count(self, obj: Server) -> int:
         return obj.alerts.filter(status=Alert.Status.ACTIVE).count()
