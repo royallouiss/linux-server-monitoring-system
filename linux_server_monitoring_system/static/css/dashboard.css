@@ -699,6 +699,8 @@ body.dashboard-body {
   border: 1px solid var(--dash-border);
   max-height: 200px;
   overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* 30s Countdown Badge */

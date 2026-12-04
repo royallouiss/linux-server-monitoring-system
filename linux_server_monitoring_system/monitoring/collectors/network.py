@@ -14,6 +14,7 @@ class NetworkCollector:
         success, output = self.ssh.execute_command(
             "cat /proc/net/dev"
         )
+        previous_read_at = time.monotonic()
 
         if not success:
             raise RuntimeError(output)
@@ -25,6 +26,7 @@ class NetworkCollector:
         success, output = self.ssh.execute_command(
             "cat /proc/net/dev"
         )
+        current_read_at = time.monotonic()
 
         if not success:
             raise RuntimeError(output)
@@ -34,7 +36,7 @@ class NetworkCollector:
         rates = self.calculate_rates(
             previous,
             current,
-            self.interval,
+            current_read_at - previous_read_at,
         )
 
         result = {}

@@ -28,30 +28,51 @@ def _parse_disk_metrics(sample_dict):
     }
 
 
+NETWORK_RATE_UNIT = "KiB/s"
+BYTES_PER_KIBIBYTE = 1024
+
+
+def get_network_rates(sample_dict, interface=None):
+    if interface is None:
+        interface = min(
+            (
+                name.split(":", 1)[1]
+                for name in sample_dict
+                if name.startswith(("network_receive_rate:", "network_transmit_rate:"))
+            ),
+            default=None,
+        )
+    receive = sample_dict.get(f"network_receive_rate:{interface}", 0.0)
+    transmit = sample_dict.get(f"network_transmit_rate:{interface}", 0.0)
+    return interface, receive, transmit
+
+
 def _parse_network_metrics(sample_dict):
-    net_rx_rate = 0.0
-    net_tx_rate = 0.0
-    net_rx_bytes = 0
-    net_tx_bytes = 0
-    net_iface = "eth0"
-    for key, val in sample_dict.items():
-        if key.startswith("network_receive_rate:"):
-            net_rx_rate = val
-            net_iface = key.split(":", 1)[1]
-        elif key.startswith("network_transmit_rate:"):
-            net_tx_rate = val
-        elif key.startswith("network_received_bytes:"):
-            net_rx_bytes = int(val)
-        elif key.startswith("network_transmitted_bytes:"):
-            net_tx_bytes = int(val)
+    interface, receive, transmit = get_network_rates(sample_dict)
+    if interface is None:
+        interface = min(
+            (
+                name.split(":", 1)[1]
+                for name in sample_dict
+                if name.startswith(("network_received_bytes:", "network_transmitted_bytes:"))
+            ),
+            default=None,
+        )
+    rx_kib = round(receive / BYTES_PER_KIBIBYTE, 2)
+    tx_kib = round(transmit / BYTES_PER_KIBIBYTE, 2)
     return {
-        "interface": net_iface,
-        "receive_rate": round(net_rx_rate, 2),
-        "transmit_rate": round(net_tx_rate, 2),
-        "receive_rate_kbps": round(net_rx_rate / 1024, 2),
-        "transmit_rate_kbps": round(net_tx_rate / 1024, 2),
-        "received_bytes": net_rx_bytes,
-        "transmitted_bytes": net_tx_bytes,
+        "interface": interface,
+        "receive_rate": round(receive, 2),
+        "transmit_rate": round(transmit, 2),
+        "raw_rate_unit": "B/s",
+        "rate_unit": NETWORK_RATE_UNIT,
+        "receive_rate_kib_per_second": rx_kib,
+        "transmit_rate_kib_per_second": tx_kib,
+        # Legacy keys retain their numerical KiB/s interpretation.
+        "receive_rate_kbps": rx_kib,
+        "transmit_rate_kbps": tx_kib,
+        "received_bytes": int(sample_dict.get(f"network_received_bytes:{interface}", 0)),
+        "transmitted_bytes": int(sample_dict.get(f"network_transmitted_bytes:{interface}", 0)),
     }
 
 
@@ -83,15 +104,17 @@ def get_server_latest_metrics(server):
         return None
 
     latest_time = distinct_times[0]
-    samples = server.metric_samples.filter(timestamp=latest_time)
-    sample_dict = {s.metric_name: float(s.value) for s in samples}
-
-    prev_dict = {}
+    by_time = {timestamp: {} for timestamp in distinct_times}
+    samples = server.metric_samples.filter(timestamp__in=distinct_times).values_list(
+        "timestamp", "metric_name", "value",
+    )
+    for timestamp, name, value in samples:
+        by_time[timestamp][name] = float(value)
+    sample_dict = by_time[latest_time]
+    prev_dict = by_time[distinct_times[1]] if len(distinct_times) > 1 else {}
     interval_sec = 30
     if len(distinct_times) > 1:
         prev_time = distinct_times[1]
-        prev_samples = server.metric_samples.filter(timestamp=prev_time)
-        prev_dict = {s.metric_name: float(s.value) for s in prev_samples}
         interval_sec = max(1, int((latest_time - prev_time).total_seconds()))
 
     deltas = _calculate_deltas(sample_dict, prev_dict)
@@ -107,15 +130,14 @@ def get_server_latest_metrics(server):
     )
 
     net_data = _parse_network_metrics(sample_dict)
-    prev_net = _parse_network_metrics(prev_dict) if prev_dict else net_data
-    net_data["rx_delta_kbps"] = round(
-        net_data["receive_rate_kbps"] - prev_net["receive_rate_kbps"],
-        2,
-    )
-    net_data["tx_delta_kbps"] = round(
-        net_data["transmit_rate_kbps"] - prev_net["transmit_rate_kbps"],
-        2,
-    )
+    interface = net_data["interface"]
+    for direction, short_name in (("receive", "rx"), ("transmit", "tx")):
+        key = f"network_{direction}_rate:{interface}"
+        delta = 0.0
+        if key in sample_dict and key in prev_dict:
+            delta = round((sample_dict[key] - prev_dict[key]) / BYTES_PER_KIBIBYTE, 2)
+        net_data[f"{short_name}_delta_kib_per_second"] = delta
+        net_data[f"{short_name}_delta_kbps"] = delta
 
     return {
         "timestamp": latest_time.isoformat(),
