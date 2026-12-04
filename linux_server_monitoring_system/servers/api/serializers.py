@@ -1,6 +1,7 @@
+from django.core.exceptions import ImproperlyConfigured
 from rest_framework import serializers
 
-from linux_server_monitoring_system.core.ssh import redact_ssh_password
+from linux_server_monitoring_system.servers.credentials import password_cipher
 from linux_server_monitoring_system.servers.models import Alert
 from linux_server_monitoring_system.servers.models import Server
 
@@ -184,7 +185,7 @@ class AlertSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        data["message"] = redact_ssh_password(data["message"], instance.server.password)
+        data["message"] = instance.safe_message
         return data
 
     class Meta:
@@ -207,6 +208,13 @@ class AlertSerializer(serializers.ModelSerializer):
 
 
 class ServerSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(
+        max_length=255,
+        write_only=True,
+        required=False,
+        trim_whitespace=False,
+        style={"template": "rest_framework/ssh_password.html"},
+    )
     operating_system_display = serializers.CharField(
         source="get_operating_system_display",
         read_only=True,
@@ -249,14 +257,6 @@ class ServerSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
-        extra_kwargs = {
-            "password": {
-                "write_only": True,
-                "required": False,
-                "trim_whitespace": False,
-                "style": {"template": "rest_framework/ssh_password.html"},
-            },
-        }
 
     def validate_password(self, value: str) -> str:
         if not value.strip():
@@ -266,11 +266,26 @@ class ServerSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         if self.instance is None and "password" not in attrs:
             raise serializers.ValidationError({"password": "An SSH password is required."})
+        if (
+            self.instance is not None
+            and "password" not in attrs
+            and self.instance.ssh_identity_changed(attrs)
+        ):
+            raise serializers.ValidationError(
+                {"password": "Re-enter an SSH password when changing the host, port, or username."},
+            )
+        if "password" in attrs or (self.instance and self.instance.password):
+            try:
+                password_cipher()
+            except ImproperlyConfigured:
+                raise serializers.ValidationError(
+                    {"password": "SSH credential storage is unavailable."},
+                ) from None
         return attrs
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        data["last_error"] = redact_ssh_password(data["last_error"], instance.password)
+        data["last_error"] = instance.safe_last_error
         return data
 
     def get_active_alerts_count(self, obj: Server) -> int:

@@ -3,6 +3,10 @@ from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils import timezone
 
+from linux_server_monitoring_system.core.ssh import redact_ssh_password
+
+from .credentials import EncryptedPasswordField
+
 
 class Server(models.Model):
     OPERATING_SYSTEM_CHOICES = [
@@ -44,8 +48,9 @@ class Server(models.Model):
         help_text="Username used for SSH authentication.",
     )
 
-    password = models.CharField(
+    password = EncryptedPasswordField(
         max_length=255,
+        serialize=False,
         help_text="Password used for SSH authentication.",
     )
 
@@ -102,6 +107,16 @@ class Server(models.Model):
     def __str__(self):
         return self.server_name
 
+    def ssh_identity_changed(self, values):
+        return any(
+            values.get(field, getattr(self, field)) != getattr(self, field)
+            for field in ("hostname", "ssh_port", "username")
+        )
+
+    @property
+    def safe_last_error(self):
+        return redact_ssh_password(self.last_error, self.password)
+
 
 class Alert(models.Model):
     class Severity(models.TextChoices):
@@ -157,6 +172,10 @@ class Alert(models.Model):
 
     def __str__(self):
         return f"[{self.severity}] {self.server.server_name}: {self.title}"
+
+    @property
+    def safe_message(self):
+        return redact_ssh_password(self.message, self.server.password)
 
     def resolve(self):
         self.status = self.Status.RESOLVED

@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from decimal import Decimal
 
 from django.db import transaction
@@ -192,23 +193,21 @@ class MonitoringService:
         MetricSample.objects.bulk_create(samples)
 
     @classmethod
+    @contextmanager
     def for_server(cls, server):
-        ssh = SSHService()
-
-        success, message = ssh.connect(
-            hostname=server.hostname,
-            port=server.ssh_port,
-            username=server.username,
-            password=server.password,
-        )
-
-        if not success:
-            raise RuntimeError(message)
-
-        return cls(
-            server=server,
-            cpu_collector=CPUCollector(ssh),
-            memory_collector=MemoryCollector(ssh),
-            disk_collector=DiskCollector(ssh),
-            network_collector=NetworkCollector(ssh),
-        )
+        with SSHService() as ssh:
+            success, message = ssh.connect(
+                hostname=server.hostname,
+                port=server.ssh_port,
+                username=server.username,
+                password=server.password,
+            )
+            if not success:
+                raise RuntimeError(message)
+            yield cls(
+                server=server,
+                cpu_collector=CPUCollector(ssh),
+                memory_collector=MemoryCollector(ssh),
+                disk_collector=DiskCollector(ssh),
+                network_collector=NetworkCollector(ssh),
+            )

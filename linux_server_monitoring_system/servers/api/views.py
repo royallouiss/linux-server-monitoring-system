@@ -13,6 +13,7 @@ from linux_server_monitoring_system.core.ssh import SSHService
 from linux_server_monitoring_system.core.ssh import redact_ssh_password
 from linux_server_monitoring_system.monitoring.api.serializers import serialize_recent_samples
 from linux_server_monitoring_system.monitoring.jobs.monitoring import MonitoringJob
+from linux_server_monitoring_system.monitoring.jobs.monitoring import monitoring_error_message
 from linux_server_monitoring_system.monitoring.models import MetricSample
 from linux_server_monitoring_system.servers.models import Alert
 from linux_server_monitoring_system.servers.models import Server
@@ -229,20 +230,22 @@ class ServerViewSet(ModelViewSet):
     def test_connection(self, request, pk=None):
         """Test SSH connectivity for a specific server and update its status."""
         server = self.get_object()
-        ssh = SSHService()
-
-        connected, message = ssh.connect(
-            hostname=server.hostname,
-            port=server.ssh_port,
-            username=server.username,
-            password=server.password,
-        )
+        with SSHService() as ssh:
+            connected, message = ssh.connect(
+                hostname=server.hostname,
+                port=server.ssh_port,
+                username=server.username,
+                password=server.password,
+            )
+            if connected:
+                cmd_ok, output = ssh.execute_command("hostname")
+                if not cmd_ok:
+                    message = "SSH connected, but the hostname command failed."
         message = redact_ssh_password(message, server.password)
 
         check_time = timezone.now()
 
         if connected:
-            cmd_ok, output = ssh.execute_command("hostname")
             server.status = "UP"
             server.last_check_at = check_time
             server.last_success_at = check_time
@@ -272,8 +275,6 @@ class ServerViewSet(ModelViewSet):
                 status=Alert.Status.ACTIVE,
                 is_read=False,
             )
-            ssh.disconnect()
-
             return Response(
                 {
                     "success": True,
@@ -325,11 +326,10 @@ class ServerViewSet(ModelViewSet):
                 status=status.HTTP_200_OK,
             )
         except Exception as exc:  # noqa: BLE001
-
             return Response(
                 {
                     "success": False,
-                    "message": redact_ssh_password(str(exc), server.password),
+                    "message": monitoring_error_message(exc),
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )

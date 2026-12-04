@@ -34,7 +34,7 @@ class ServerHealthTests(TestCase):
     ):
         server = self.create_server()
 
-        service = mock_monitoring_service.for_server.return_value
+        service = mock_monitoring_service.for_server.return_value.__enter__.return_value
 
         MonitoringJob.run(server)
 
@@ -144,7 +144,7 @@ class DashboardApiTests(TestCase):
     def test_server_test_connection_action(self, mock_ssh_cls):
         from linux_server_monitoring_system.servers.models import Alert
 
-        mock_ssh = mock_ssh_cls.return_value
+        mock_ssh = mock_ssh_cls.return_value.__enter__.return_value
         mock_ssh.connect.return_value = (True, "Connection successful.")
         mock_ssh.execute_command.return_value = (True, "ubuntu-host")
 
@@ -169,7 +169,7 @@ class DashboardApiTests(TestCase):
     def test_failed_server_connection_creates_active_alert(self, mock_ssh_cls):
         from linux_server_monitoring_system.servers.models import Alert
 
-        mock_ssh_cls.return_value.connect.return_value = (
+        mock_ssh_cls.return_value.__enter__.return_value.connect.return_value = (
             False,
             "Server is offline.",
         )
@@ -192,7 +192,7 @@ class DashboardApiTests(TestCase):
     def test_repeated_failed_connections_preserve_alert_history(self, mock_ssh_cls):
         from linux_server_monitoring_system.servers.models import Alert
 
-        mock_ssh_cls.return_value.connect.return_value = (
+        mock_ssh_cls.return_value.__enter__.return_value.connect.return_value = (
             False,
             "Server is offline.",
         )
@@ -224,7 +224,7 @@ class DashboardApiTests(TestCase):
             message="An older event.",
             severity=Alert.Severity.WARNING,
         )
-        mock_ssh = mock_ssh_cls.return_value
+        mock_ssh = mock_ssh_cls.return_value.__enter__.return_value
         mock_ssh.connect.return_value = (True, "Connection successful.")
         mock_ssh.execute_command.return_value = (True, "ubuntu-host")
 

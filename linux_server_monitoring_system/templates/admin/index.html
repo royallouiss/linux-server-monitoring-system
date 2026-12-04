@@ -169,7 +169,7 @@
                   {% if s.status == "UP" %}
                     <span class="badge-admin-status badge-admin-up"><span class="badge-dot badge-dot-up"></span> ONLINE</span>
                   {% elif s.status == "DOWN" %}
-                    <span class="badge-admin-status badge-admin-down" title="{{ s.last_error }}"><span class="badge-dot badge-dot-down"></span> OFFLINE</span>
+                    <span class="badge-admin-status badge-admin-down" title="{{ s.safe_last_error }}"><span class="badge-dot badge-dot-down"></span> OFFLINE</span>
                   {% else %}
                     <span class="badge-admin-status badge-admin-unknown"><span class="badge-dot badge-dot-unknown"></span> UNKNOWN</span>
                   {% endif %}

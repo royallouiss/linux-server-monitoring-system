@@ -1,11 +1,13 @@
 from django import forms
 from django.contrib import admin
 from django.contrib import messages
+from django.core.exceptions import ImproperlyConfigured
 from django.utils import timezone
 from django.utils.html import format_html
 
 from linux_server_monitoring_system.core.ssh import SSHService
 
+from .credentials import password_cipher
 from .models import Alert
 from .models import Server
 
@@ -13,12 +15,39 @@ from .models import Server
 class ServerAdminForm(forms.ModelForm):
     password = forms.CharField(
         widget=forms.PasswordInput(render_value=False),
-        required=True,
+        required=False,
+        max_length=255,
+        strip=False,
         help_text=(
-            "Stored securely for SSH authentication and "
-            "monitoring telemetry collection."
+            "Enter an SSH password when adding a server. Leave blank on edit to keep it."
         ),
     )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.initial.pop("password", None)
+
+    def clean_password(self):
+        password = self.cleaned_data["password"]
+        if not password.strip() and (password or not self.instance.pk):
+            raise forms.ValidationError("Enter an SSH password.")
+        if password or self.instance.password:
+            try:
+                password_cipher()
+            except ImproperlyConfigured:
+                raise forms.ValidationError("SSH credential storage is unavailable.") from None
+        return password
+
+    def clean(self):
+        data = super().clean()
+        if self.instance.pk and data.get("password") == "":
+            if self.instance.ssh_identity_changed(data):
+                self.add_error(
+                    "password", "Re-enter an SSH password when changing the host, port, or username.",
+                )
+            else:
+                data["password"] = self.instance.password
+        return data
 
     class Meta:
         model = Server
@@ -72,6 +101,7 @@ class ServerAdmin(admin.ModelAdmin):
         "updated_at",
         "last_check_at",
         "last_success_at",
+        "redacted_last_error",
     )
 
     fieldsets = (
@@ -107,7 +137,7 @@ class ServerAdmin(admin.ModelAdmin):
                     "operating_system",
                     "last_check_at",
                     "last_success_at",
-                    "last_error",
+                    "redacted_last_error",
                 ),
             },
         ),
@@ -124,6 +154,10 @@ class ServerAdmin(admin.ModelAdmin):
     )
 
     actions = ["test_ssh_connectivity"]
+
+    @admin.display(description="Last error")
+    def redacted_last_error(self, obj):
+        return obj.safe_last_error if obj else ""
 
     @admin.display(description="Status", ordering="status")
     def status_badge(self, obj):
@@ -162,25 +196,26 @@ class ServerAdmin(admin.ModelAdmin):
             obj.operating_system or "Linux",
         )
 
-    @admin.action(description="Test SSH connectivity for selected servers")
+    @admin.action(
+        permissions=["change"], description="Test SSH connectivity for selected servers",
+    )
     def test_ssh_connectivity(self, request, queryset):
         success_count = 0
         fail_count = 0
         now = timezone.now()
         for server in queryset:
-            ssh = SSHService()
-            success, msg = ssh.connect(
-                hostname=server.hostname,
-                port=server.ssh_port,
-                username=server.username,
-                password=server.password,
-            )
+            with SSHService() as ssh:
+                success, msg = ssh.connect(
+                    hostname=server.hostname,
+                    port=server.ssh_port,
+                    username=server.username,
+                    password=server.password,
+                )
             server.last_check_at = now
             if success:
                 server.status = "UP"
                 server.last_success_at = now
                 server.last_error = ""
-                ssh.disconnect()
                 success_count += 1
             else:
                 server.status = "DOWN"
@@ -243,6 +278,22 @@ class AlertAdmin(admin.ModelAdmin):
     )
 
     actions = ["mark_resolved", "mark_active"]
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = super().get_readonly_fields(request, obj)
+        if obj is not None and obj.message != obj.safe_message:
+            return (*fields, "message", "redacted_message")
+        return fields
+
+    def get_fields(self, request, obj=None):
+        fields = super().get_fields(request, obj)
+        if "redacted_message" in fields:
+            return [field for field in fields if field != "message"]
+        return fields
+
+    @admin.display(description="Message")
+    def redacted_message(self, obj):
+        return obj.safe_message if obj else ""
 
     def has_add_permission(self, request):
         return False
