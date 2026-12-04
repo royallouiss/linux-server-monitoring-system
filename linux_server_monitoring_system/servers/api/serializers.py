@@ -166,6 +166,8 @@ def get_server_latest_metrics(server):
 
 
 class AlertSerializer(serializers.ModelSerializer):
+    kind_display = serializers.CharField(source="get_kind_display", read_only=True)
+    resolution_display = serializers.CharField(source="get_resolution_display", read_only=True)
     server_name = serializers.CharField(
         source="server.server_name",
         read_only=True,
@@ -188,6 +190,11 @@ class AlertSerializer(serializers.ModelSerializer):
         data["message"] = instance.safe_message
         return data
 
+    def validate(self, attrs):
+        if self.instance is not None and self.instance.kind != Alert.Kind.MANUAL:
+            raise serializers.ValidationError("Monitoring alerts are maintained by monitoring.")
+        return attrs
+
     class Meta:
         model = Alert
         fields = [
@@ -195,6 +202,9 @@ class AlertSerializer(serializers.ModelSerializer):
             "server",
             "server_name",
             "server_hostname",
+            "kind",
+            "kind_display",
+            "mount_point",
             "title",
             "message",
             "severity",
@@ -203,7 +213,13 @@ class AlertSerializer(serializers.ModelSerializer):
             "is_read",
             "status_display",
             "created_at",
+            "acknowledged_at",
             "resolved_at",
+            "resolution",
+            "resolution_display",
+        ]
+        read_only_fields = [
+            "kind", "mount_point", "status", "acknowledged_at", "resolved_at", "resolution",
         ]
 
 
@@ -289,7 +305,7 @@ class ServerSerializer(serializers.ModelSerializer):
         return data
 
     def get_active_alerts_count(self, obj: Server) -> int:
-        return obj.alerts.filter(status=Alert.Status.ACTIVE).count()
+        return obj.alerts.filter(status__in=Alert.OPEN_STATUSES).count()
 
     def get_latest_metrics(self, obj: Server):
         return get_server_latest_metrics(obj)

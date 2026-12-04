@@ -359,15 +359,15 @@ document.addEventListener('DOMContentLoaded', () => {
     return await res.json();
   }
 
-  async function resolveAlert(alertId) {
-    const res = await apiFetch(`/api/alerts/${alertId}/resolve/`, {
+  async function updateAlert(alertId, action) {
+    const res = await apiFetch(`/api/alerts/${alertId}/${action}/`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-CSRFToken': getCsrfToken(),
       },
     });
-    if (!res.ok) throw new Error(`Resolve HTTP ${res.status}`);
+    if (!res.ok) throw new Error(`Alert action failed (${res.status}).`);
     return await res.json();
   }
 
@@ -960,13 +960,13 @@ document.addEventListener('DOMContentLoaded', () => {
     let filtered = state.alerts;
 
     if (state.currentAlertFilter === 'ACTIVE') {
-      filtered = filtered.filter(a => a.status === 'ACTIVE');
+      filtered = filtered.filter(a => a.status !== 'RESOLVED');
     } else if (state.currentAlertFilter === 'RESOLVED') {
       filtered = filtered.filter(a => a.status === 'RESOLVED');
     } else if (state.currentAlertFilter === 'CRITICAL') {
-      filtered = filtered.filter(a => a.severity === 'CRITICAL' && a.status === 'ACTIVE');
+      filtered = filtered.filter(a => a.severity === 'CRITICAL' && a.status !== 'RESOLVED');
     } else if (state.currentAlertFilter === 'WARNING') {
-      filtered = filtered.filter(a => a.severity === 'WARNING' && a.status === 'ACTIVE');
+      filtered = filtered.filter(a => a.severity === 'WARNING' && a.status !== 'RESOLVED');
     }
 
     if (filtered.length === 0) {
@@ -985,18 +985,12 @@ document.addEventListener('DOMContentLoaded', () => {
         alert.severity === 'WARNING' ? '<span class="badge bg-warning text-dark">WARNING</span>' :
         '<span class="badge bg-info">INFO</span>';
 
-      const statusBadge =
-        alert.status === 'ACTIVE' ? '<span class="badge badge-soft-danger">ACTIVE</span>' :
-        '<span class="badge badge-soft-success">RESOLVED</span>';
-
-      let resolveBtn = '';
-      if (alert.status === 'RESOLVED') {
-        resolveBtn = `<span class="text-muted small"><i class="bi bi-check2-all text-success me-1"></i>Resolved</span>`;
-      } else if (canManageAlerts && alert.status === 'ACTIVE') {
-        resolveBtn = `<button class="btn btn-sm btn-outline-success btn-resolve-alert" data-id="${Number(alert.id)}">
-          <i class="bi bi-check-lg me-1"></i> Resolve
-        </button>`;
-      }
+      const statusClass = alert.status === 'RESOLVED' ? 'success'
+        : alert.status === 'ACKNOWLEDGED' ? 'warning' : 'danger';
+      const acknowledgeBtn = canManageAlerts && alert.status === 'ACTIVE'
+        ? `<button class="btn btn-sm btn-outline-warning" data-alert-action="acknowledge" data-id="${Number(alert.id)}">Acknowledge</button>` : '';
+      const resolveBtn = canManageAlerts && alert.kind === 'MANUAL' && alert.status !== 'RESOLVED'
+        ? `<button class="btn btn-sm btn-outline-success" data-alert-action="resolve" data-id="${Number(alert.id)}">Resolve</button>` : '';
 
       return `
         <div class="alert-item-card ${severityClass}" id="alert-card-${Number(alert.id)}">
@@ -1008,16 +1002,19 @@ document.addEventListener('DOMContentLoaded', () => {
               <div class="d-flex align-items-center gap-2 mb-1">
                 <span class="fw-bold text-light">${escapeHtml(alert.title)}</span>
                 <span class="badge badge-soft-info">${escapeHtml(alert.server_name)}</span>
-                ${statusBadge}
+                <span class="badge bg-secondary">${escapeHtml(alert.kind_display)}</span>
+                <span class="badge badge-soft-${statusClass}">${escapeHtml(alert.status_display)}</span>
               </div>
               <p class="text-muted small mb-1">${escapeHtml(alert.message || 'No additional details.')}</p>
               <div class="text-muted" style="font-size: 0.72rem;">
                 <i class="bi bi-clock me-1"></i> Triggered ${formatRelativeTime(alert.created_at)}
+                ${alert.acknowledged_at ? ` · Acknowledged ${formatRelativeTime(alert.acknowledged_at)}` : ''}
+                ${alert.resolved_at ? ` · ${escapeHtml(alert.resolution_display || 'Resolved')} ${formatRelativeTime(alert.resolved_at)}` : ''}
               </div>
             </div>
           </div>
-          <div class="align-self-center">
-            ${resolveBtn}
+          <div class="d-flex gap-2 align-self-center">
+            ${acknowledgeBtn}${resolveBtn}
           </div>
         </div>
       `;
@@ -1025,21 +1022,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
     el.alertsListContainer.innerHTML = alertsHtml;
 
-    // Attach resolve button events
-    el.alertsListContainer.querySelectorAll('.btn-resolve-alert').forEach(btn => {
+    el.alertsListContainer.querySelectorAll('[data-alert-action]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        const id = parseInt(btn.getAttribute('data-id'), 10);
+        const id = Number(btn.dataset.id);
+        const action = btn.dataset.alertAction === 'resolve' ? 'resolve' : 'acknowledge';
+        const label = btn.textContent;
         btn.disabled = true;
         btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status"></span>';
 
         try {
-          await resolveAlert(id);
-          showToast('Alert resolved successfully.', 'success');
+          await updateAlert(id, action);
+          showToast(action === 'resolve' ? 'Alert resolved.' : 'Alert acknowledged.', 'success');
           await refreshAll(true);
         } catch (err) {
-          showToast(`Error resolving alert: ${err.message}`, 'danger');
+          showToast(err.message, 'danger');
           btn.disabled = false;
-          btn.innerHTML = '<i class="bi bi-check-lg me-1"></i> Resolve';
+          btn.textContent = label;
         }
       });
     });

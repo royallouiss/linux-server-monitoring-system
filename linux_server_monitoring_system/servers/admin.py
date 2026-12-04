@@ -6,6 +6,7 @@ from django.utils import timezone
 from django.utils.html import format_html
 
 from linux_server_monitoring_system.core.ssh import SSHService
+from linux_server_monitoring_system.monitoring.alerts import record_observation
 
 from .credentials import password_cipher
 from .models import Alert
@@ -202,8 +203,8 @@ class ServerAdmin(admin.ModelAdmin):
     def test_ssh_connectivity(self, request, queryset):
         success_count = 0
         fail_count = 0
-        now = timezone.now()
         for server in queryset:
+            now = timezone.now()
             with SSHService() as ssh:
                 success, msg = ssh.connect(
                     hostname=server.hostname,
@@ -211,24 +212,15 @@ class ServerAdmin(admin.ModelAdmin):
                     username=server.username,
                     password=server.password,
                 )
-            server.last_check_at = now
+                verified = success and ssh.execute_command("hostname")[0]
+            if success and not verified:
+                fail_count += 1
+                continue
+            record_observation(server, now, online=success, message=msg)
             if success:
-                server.status = "UP"
-                server.last_success_at = now
-                server.last_error = ""
                 success_count += 1
             else:
-                server.status = "DOWN"
-                server.last_error = msg
                 fail_count += 1
-            server.save(
-                update_fields=[
-                    "status",
-                    "last_check_at",
-                    "last_success_at",
-                    "last_error",
-                ],
-            )
 
         if success_count:
             self.message_user(
@@ -249,9 +241,11 @@ class AlertAdmin(admin.ModelAdmin):
     list_display = (
         "server",
         "title",
+        "kind",
         "severity_badge",
         "status_badge",
         "created_at",
+        "acknowledged_at",
         "resolved_at",
     )
 
@@ -264,6 +258,7 @@ class AlertAdmin(admin.ModelAdmin):
     list_filter = (
         "severity",
         "status",
+        "kind",
         "created_at",
     )
 
@@ -275,14 +270,22 @@ class AlertAdmin(admin.ModelAdmin):
 
     readonly_fields = (
         "created_at",
+        "kind",
+        "mount_point",
+        "status",
+        "acknowledged_at",
+        "resolved_at",
+        "resolution",
     )
 
-    actions = ["mark_resolved", "mark_active"]
+    actions = ["mark_acknowledged", "mark_resolved"]
 
     def get_readonly_fields(self, request, obj=None):
         fields = super().get_readonly_fields(request, obj)
+        if obj is not None and obj.kind != Alert.Kind.MANUAL:
+            fields = (*fields, "server", "title", "message", "severity", "is_read")
         if obj is not None and obj.message != obj.safe_message:
-            return (*fields, "message", "redacted_message")
+            return (*dict.fromkeys((*fields, "message")), "redacted_message")
         return fields
 
     def get_fields(self, request, obj=None):
@@ -316,7 +319,7 @@ class AlertAdmin(admin.ModelAdmin):
     def status_badge(self, obj):
         cls = (
             "badge-admin-active"
-            if obj.status == Alert.Status.ACTIVE
+            if obj.status in Alert.OPEN_STATUSES
             else "badge-admin-resolved"
         )
         return format_html(
@@ -325,26 +328,20 @@ class AlertAdmin(admin.ModelAdmin):
             obj.get_status_display(),
         )
 
-    @admin.action(description="Mark selected alerts as RESOLVED")
+    @admin.action(permissions=["change"], description="Resolve selected manual alerts")
     def mark_resolved(self, request, queryset):
-        updated = queryset.update(
-            status=Alert.Status.RESOLVED,
-            resolved_at=timezone.now(),
-        )
+        updated = Alert.resolve_manually(queryset)
         self.message_user(
             request,
             f"Marked {updated} alert(s) as RESOLVED.",
             level=messages.SUCCESS,
         )
 
-    @admin.action(description="Mark selected alerts as ACTIVE")
-    def mark_active(self, request, queryset):
-        updated = queryset.update(
-            status=Alert.Status.ACTIVE,
-            resolved_at=None,
-        )
+    @admin.action(permissions=["change"], description="Acknowledge selected active alerts")
+    def mark_acknowledged(self, request, queryset):
+        updated = Alert.acknowledge(queryset)
         self.message_user(
             request,
-            f"Marked {updated} alert(s) as ACTIVE.",
+            f"Acknowledged {updated} alert(s).",
             level=messages.INFO,
         )

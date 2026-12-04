@@ -62,25 +62,14 @@ class CPUCollector:
 
     @staticmethod
     def calculate_usage(sample_1, sample_2):
-        total_1 = sum(sample_1.values())
-        total_2 = sum(sample_2.values())
+        deltas = {
+            field: sample_2[field] - sample_1[field] for field in CPUCollector.CPU_FIELDS
+        }
+        total_delta = sum(deltas.values())
+        if total_delta <= 0 or any(delta < 0 for delta in deltas.values()):
+            return None
 
-        total_delta = total_2 - total_1
-
-        if total_delta <= 0:
-            return 0.0
-
-        idle_delta = sample_2["idle"] - sample_1["idle"]
-        iowait_delta = sample_2["iowait"] - sample_1["iowait"]
-
-        if idle_delta < 0 or iowait_delta < 0:
-            raise ValueError("CPU counters moved backwards.")
-
-        busy_delta = total_delta - idle_delta - iowait_delta
-
-        if busy_delta < 0:
-            raise ValueError("Invalid CPU counter values.")
-
+        busy_delta = total_delta - deltas["idle"] - deltas["iowait"]
         return (busy_delta / total_delta) * 100
 
     @staticmethod
@@ -104,6 +93,9 @@ class CPUCollector:
             values = [int(value) for value in values]
         except ValueError as error:
             raise ValueError("CPU statistics contain invalid values.") from error
+
+        if any(value < 0 for value in values[:len(CPUCollector.CPU_FIELDS)]):
+            raise ValueError("CPU statistics contain negative counters.")
 
         return dict(
             zip(

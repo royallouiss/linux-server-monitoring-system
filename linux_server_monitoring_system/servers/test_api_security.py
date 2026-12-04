@@ -92,6 +92,7 @@ def test_monitoring_api_role_matrix(server, role, read, operate, admin):
         200 if admin else 403
     )
     assert client.post("/api/alerts/mark-read/").status_code == (200 if admin else 403)
+    assert client.post(f"{alert_url}acknowledge/").status_code == (200 if admin else 403)
     assert client.post(f"{alert_url}resolve/").status_code == (200 if admin else 403)
     alert.refresh_from_db()
     assert (alert.status == Alert.Status.RESOLVED) == admin

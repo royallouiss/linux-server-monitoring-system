@@ -34,9 +34,10 @@ Use **Sign Out** and confirm to clear the shared Django session. The confirmatio
 | Register and update servers and SSH credentials | Yes | Yes | No | No |
 | Test SSH connectivity or collect metrics on demand | Yes | Yes | No | No |
 | Delete servers | Yes | No | No | No |
-| Create, update, delete, resolve, or mark alerts read | Yes | No | No | No |
+| Create or update manual alerts, acknowledge open alerts, or mark alerts read | Yes | No | No | No |
+| Resolve manual alerts or delete alert records | Yes | No | No | No |
 
-API permission checks apply to standard operations and custom actions. Operator and Viewer alert reads leave alert records unchanged. The existing offline-alert reconciliation runs on Admin requests.
+API permission checks apply to standard operations and custom actions. Alert reads leave records unchanged for every role. Monitoring resolves automatic incidents when their conditions recover. See the [alert monitoring guide](ALERT_MONITORING.md) for thresholds, lifecycle transitions, and migration details.
 
 The server API requires an SSH username and password at registration. Omitting the password during an update preserves the stored password. Passwords are write-only, and server health fields such as status, last check, last success, and last error are read-only.
 

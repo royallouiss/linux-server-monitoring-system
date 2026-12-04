@@ -338,5 +338,12 @@ SSH_ALLOWED_CIDRS = env.list(
     default=["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"],
 )
 SSH_ALLOWED_PORTS = env.list("SSH_ALLOWED_PORTS", default=["22"])
+
+# Resource alerts
+ALERT_CPU_THRESHOLD = env("ALERT_CPU_THRESHOLD", default="90")
+ALERT_CPU_RECOVERY_THRESHOLD = env("ALERT_CPU_RECOVERY_THRESHOLD", default="85")
+ALERT_DISK_THRESHOLD = env("ALERT_DISK_THRESHOLD", default="90")
+ALERT_DISK_RECOVERY_THRESHOLD = env("ALERT_DISK_RECOVERY_THRESHOLD", default="85")
+MONITORING_DISK_MOUNT_POINTS = env.list("MONITORING_DISK_MOUNT_POINTS", default=["/"])
 # Your stuff...
 # ------------------------------------------------------------------------------
