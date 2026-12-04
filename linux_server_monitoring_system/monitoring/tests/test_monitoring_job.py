@@ -10,6 +10,11 @@ from linux_server_monitoring_system.monitoring.jobs.monitoring import (
 
 
 class MonitoringJobTests(SimpleTestCase):
+    def setUp(self):
+        observer = patch("linux_server_monitoring_system.monitoring.jobs.monitoring.record_observation")
+        self.record_observation = observer.start()
+        self.addCleanup(observer.stop)
+
     @patch(
         "linux_server_monitoring_system.monitoring.jobs.monitoring.MonitoringService"
     )
@@ -60,10 +65,9 @@ class MonitoringJobTests(SimpleTestCase):
 
         MonitoringJob.run(server)
 
-        self.assertEqual(server.status, "UP")
-        self.assertIsNotNone(server.last_check_at)
-        self.assertIsNotNone(server.last_success_at)
-        self.assertEqual(server.last_error, "")
+        args, kwargs = self.record_observation.call_args
+        self.assertIs(args[0], server)
+        self.assertTrue(kwargs["online"])
 
     @patch(
         "linux_server_monitoring_system.monitoring.jobs.monitoring.MonitoringService"
@@ -95,13 +99,7 @@ class MonitoringJobTests(SimpleTestCase):
         ):
             MonitoringJob.run(server)
 
-        self.assertEqual(server.status, "DOWN")
-        self.assertIsNotNone(server.last_check_at)
-        self.assertEqual(
-            server.last_success_at,
-            previous_success,
-        )
-        self.assertEqual(
-            server.last_error,
-            "SSH connection failed for [redacted].",
-        )
+        args, kwargs = self.record_observation.call_args
+        self.assertIs(args[0], server)
+        self.assertFalse(kwargs["online"])
+        self.assertEqual(kwargs["message"], "SSH connection failed for [redacted].")

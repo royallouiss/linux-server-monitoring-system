@@ -71,7 +71,56 @@ async function testDashboardRendering() {
   console.log('Dashboard rendering regression checks passed.');
 }
 
-testDashboardRendering().catch(error => {
+async function testAlertPageRendering() {
+  const template = readFileSync(
+    join(__dirname, '../linux_server_monitoring_system/templates/pages/alerts.html'), 'utf8',
+  );
+  const [, script] = template.match(/<script>([\s\S]*?)<\/script>/);
+  const markup = '<b>literal alert text</b>';
+  const shared = { title: markup, message: markup, server_name: markup, severity: 'WARNING' };
+  const alerts = [
+    { ...shared, id: 1, kind: 'CPU', kind_display: 'CPU threshold', status: 'ACTIVE', status_display: 'Active' },
+    { ...shared, id: 2, kind: 'DISK', status: 'ACKNOWLEDGED', status_display: 'Acknowledged' },
+    { ...shared, id: 3, kind: 'MANUAL', status: 'ACTIVE', status_display: 'Active' },
+  ];
+  for (const canManageAlerts of ['true', 'false']) {
+    const requests = [];
+    const list = { dataset: { canManageAlerts }, querySelectorAll: () => [] };
+    const elements = {
+      'alerts-list-container': list,
+      'alerts-empty-state': { classList: { toggle() {} } },
+      'alerts-count': {},
+    };
+    runInNewContext(script, {
+      URLSearchParams,
+      window: { location: { search: '' } },
+      document: {
+        getElementById: id => elements[id] || null,
+        querySelectorAll: () => [],
+      },
+      fetch: async (url, options) => {
+        requests.push([url, options.method || 'GET']);
+        return { ok: true, json: async () => alerts };
+      },
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(requests, [['/api/alerts/', 'GET']]);
+    assert.ok(list.innerHTML.includes('&lt;b&gt;literal alert text&lt;/b&gt;'));
+    assert.ok(!list.innerHTML.includes(markup));
+    assert.match(list.innerHTML, /Acknowledged<\/span>/);
+    assert.doesNotMatch(list.innerHTML, /data-alert-action="resolve" data-id="1"/);
+    assert.doesNotMatch(list.innerHTML, /data-alert-action="acknowledge" data-id="2"/);
+    if (canManageAlerts === 'true') {
+      assert.match(list.innerHTML, /data-alert-action="acknowledge" data-id="1"/);
+      assert.match(list.innerHTML, /data-alert-action="resolve" data-id="3"/);
+    } else {
+      assert.doesNotMatch(list.innerHTML, /data-alert-action=/);
+    }
+  }
+  console.log('Alert rendering and read-only page load regression checks passed.');
+}
+
+testDashboardRendering().then(testAlertPageRendering).catch(error => {
   console.error(error);
   process.exitCode = 1;
 });

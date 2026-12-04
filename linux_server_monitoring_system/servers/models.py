@@ -119,6 +119,17 @@ class Server(models.Model):
 
 
 class Alert(models.Model):
+    class Kind(models.TextChoices):
+        MANUAL = "MANUAL", "Manual"
+        OFFLINE = "OFFLINE", "Server offline"
+        CPU = "CPU", "CPU threshold"
+        DISK = "DISK", "Disk threshold"
+
+    class Resolution(models.TextChoices):
+        RECOVERED = "RECOVERED", "Condition recovered"
+        MANUAL = "MANUAL", "Manually resolved"
+        SUPERSEDED = "SUPERSEDED", "Duplicate consolidated"
+
     class Severity(models.TextChoices):
         INFO = "INFO", "Info"
         WARNING = "WARNING", "Warning"
@@ -129,12 +140,18 @@ class Alert(models.Model):
         ACKNOWLEDGED = "ACKNOWLEDGED", "Acknowledged"
         RESOLVED = "RESOLVED", "Resolved"
 
+    OPEN_STATUSES = (Status.ACTIVE, Status.ACKNOWLEDGED)
+
     server = models.ForeignKey(
         Server,
         on_delete=models.CASCADE,
         related_name="alerts",
         help_text="The server associated with this alert.",
     )
+    kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.MANUAL)
+    mount_point = models.CharField(max_length=255, blank=True)
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+    resolution = models.CharField(max_length=16, choices=Resolution.choices, blank=True)
     title = models.CharField(
         max_length=200,
         help_text="Summary of the alert issue.",
@@ -169,6 +186,16 @@ class Alert(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["server", "kind", "mount_point"],
+                condition=models.Q(
+                    kind__in=["OFFLINE", "CPU", "DISK"],
+                    status__in=["ACTIVE", "ACKNOWLEDGED"],
+                ),
+                name="unique_open_monitored_alert",
+            ),
+        ]
 
     def __str__(self):
         return f"[{self.severity}] {self.server.server_name}: {self.title}"
@@ -177,7 +204,18 @@ class Alert(models.Model):
     def safe_message(self):
         return redact_ssh_password(self.message, self.server.password)
 
-    def resolve(self):
-        self.status = self.Status.RESOLVED
-        self.resolved_at = timezone.now()
-        self.save(update_fields=["status", "resolved_at"])
+    @classmethod
+    def acknowledge(cls, alerts):
+        return alerts.filter(status=cls.Status.ACTIVE).update(
+            status=cls.Status.ACKNOWLEDGED,
+            acknowledged_at=timezone.now(),
+            is_read=True,
+        )
+
+    @classmethod
+    def resolve_manually(cls, alerts):
+        return alerts.filter(kind=cls.Kind.MANUAL, status__in=cls.OPEN_STATUSES).update(
+            status=cls.Status.RESOLVED,
+            resolved_at=timezone.now(),
+            resolution=cls.Resolution.MANUAL,
+        )

@@ -88,11 +88,15 @@
 
     <section class="alerts-card">
       <div class="alerts-filter-bar" role="group" aria-label="Filter alerts">
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-alert-filter="ACTIVE">Active</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-alert-filter="OPEN">Open</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-alert-filter="ACKNOWLEDGED">Acknowledged</button>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-alert-filter="CRITICAL">Critical</button>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-alert-filter="WARNING">Warning</button>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-alert-filter="RESOLVED">Resolved</button>
         <button type="button" class="btn btn-sm btn-outline-secondary active" data-alert-filter="ALL">All</button>
+        {% if request.user.is_admin_role %}
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="mark-alerts-read">Mark all read</button>
+        {% endif %}
       </div>
 
       <div id="alerts-list-container"
@@ -113,7 +117,10 @@
       const canManageAlerts = list.dataset.canManageAlerts === 'true';
       const empty = document.getElementById('alerts-empty-state');
       const count = document.getElementById('alerts-count');
-      let activeFilter = 'ALL';
+      const filterButtons = document.querySelectorAll('[data-alert-filter]');
+      const requestedStatus = new URLSearchParams(window.location.search).get('status');
+      const matchingFilter = Array.from(filterButtons).find(button => button.dataset.alertFilter === requestedStatus);
+      let activeFilter = matchingFilter?.dataset.alertFilter || 'ALL';
       let alerts = [];
 
       function csrfToken() {
@@ -146,8 +153,9 @@
       function filteredAlerts() {
         if (activeFilter === 'ALL') return alerts;
         if (activeFilter === 'CRITICAL' || activeFilter === 'WARNING') {
-          return alerts.filter(alert => alert.severity === activeFilter && alert.status === 'ACTIVE');
+          return alerts.filter(alert => alert.severity === activeFilter && alert.status !== 'RESOLVED');
         }
+        if (activeFilter === 'OPEN') return alerts.filter(alert => alert.status !== 'RESOLVED');
         return alerts.filter(alert => alert.status === activeFilter);
       }
 
@@ -163,15 +171,12 @@
             : alert.severity === 'WARNING'
               ? '<span class="badge bg-warning text-dark">WARNING</span>'
               : '<span class="badge bg-info">INFO</span>';
-          const statusBadge = alert.status === 'ACTIVE'
-            ? '<span class="badge badge-soft-danger">ACTIVE</span>'
-            : '<span class="badge badge-soft-success">RESOLVED</span>';
-          let action = '';
-          if (alert.status === 'RESOLVED') {
-            action = '<span class="text-muted small"><i class="bi bi-check2-all text-success me-1"></i>Resolved</span>';
-          } else if (canManageAlerts && alert.status === 'ACTIVE') {
-            action = `<button type="button" class="btn btn-sm btn-outline-success resolve-alert" data-id="${Number(alert.id)}"><i class="bi bi-check-lg me-1"></i>Resolve</button>`;
-          }
+          const statusClass = alert.status === 'RESOLVED' ? 'success'
+            : alert.status === 'ACKNOWLEDGED' ? 'warning' : 'danger';
+          const action = canManageAlerts && alert.status === 'ACTIVE'
+            ? `<button type="button" class="btn btn-sm btn-outline-warning" data-alert-action="acknowledge" data-id="${Number(alert.id)}">Acknowledge</button>` : '';
+          const resolve = canManageAlerts && alert.kind === 'MANUAL' && alert.status !== 'RESOLVED'
+            ? `<button type="button" class="btn btn-sm btn-outline-success" data-alert-action="resolve" data-id="${Number(alert.id)}">Resolve</button>` : '';
           return `
             <article class="alert-item-card ${severity}">
               <div class="d-flex align-items-start gap-3">
@@ -180,25 +185,29 @@
                   <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
                     <strong>${escapeHtml(alert.title)}</strong>
                     <span class="badge badge-soft-info">${escapeHtml(alert.server_name)}</span>
-                    ${statusBadge}
+                    <span class="badge bg-secondary">${escapeHtml(alert.kind_display)}</span>
+                    <span class="badge badge-soft-${statusClass}">${escapeHtml(alert.status_display)}</span>
                   </div>
                   <p class="text-muted small mb-1">${escapeHtml(alert.message || 'No additional details.')}</p>
                   <span class="text-muted small"><i class="bi bi-clock me-1"></i>${relativeTime(alert.created_at)}</span>
+                  ${alert.acknowledged_at ? `<span class="text-muted small"> · Acknowledged ${relativeTime(alert.acknowledged_at)}</span>` : ''}
+                  ${alert.resolved_at ? `<span class="text-muted small"> · ${escapeHtml(alert.resolution_display || 'Resolved')} ${relativeTime(alert.resolved_at)}</span>` : ''}
                 </div>
               </div>
-              <div>${action}</div>
+              <div class="d-flex gap-2">${action}${resolve}</div>
             </article>`;
         }).join('');
 
-        list.querySelectorAll('.resolve-alert').forEach(button => {
+        list.querySelectorAll('[data-alert-action]').forEach(button => {
           button.addEventListener('click', async () => {
             button.disabled = true;
             try {
-              const response = await fetch(`/api/alerts/${button.dataset.id}/resolve/`, {
+              const action = button.dataset.alertAction === 'resolve' ? 'resolve' : 'acknowledge';
+              const response = await fetch(`/api/alerts/${Number(button.dataset.id)}/${action}/`, {
                 method: 'POST',
                 headers: { 'X-CSRFToken': csrfToken(), 'Accept': 'application/json' },
               });
-              if (!response.ok) throw new Error(`Resolve failed: ${response.status}`);
+              if (!response.ok) throw new Error(`Alert action failed (${response.status}).`);
               await loadAlerts();
             } catch (error) {
               button.disabled = false;
@@ -217,18 +226,30 @@
         const payload = await response.json();
         alerts = Array.isArray(payload) ? payload : (payload.results || []);
         render();
-        if (canManageAlerts) {
-          await fetch('/api/alerts/mark-read/', {
+      }
+
+      document.getElementById('mark-alerts-read')?.addEventListener('click', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          const response = await fetch('/api/alerts/mark-read/', {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'X-CSRFToken': csrfToken(), 'Accept': 'application/json' },
           });
+          if (!response.ok) throw new Error(`Mark read failed (${response.status}).`);
+          await loadAlerts();
+        } catch (error) {
+          window.alert(error.message);
+        } finally {
+          button.disabled = false;
         }
-      }
+      });
 
-      document.querySelectorAll('[data-alert-filter]').forEach(button => {
+      filterButtons.forEach(button => {
+        button.classList.toggle('active', button.dataset.alertFilter === activeFilter);
         button.addEventListener('click', () => {
-          document.querySelectorAll('[data-alert-filter]').forEach(item => item.classList.remove('active'));
+          filterButtons.forEach(item => item.classList.remove('active'));
           button.classList.add('active');
           activeFilter = button.dataset.alertFilter;
           render();

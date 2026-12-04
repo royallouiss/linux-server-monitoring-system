@@ -35,6 +35,7 @@ class ServerHealthTests(TestCase):
         server = self.create_server()
 
         service = mock_monitoring_service.for_server.return_value.__enter__.return_value
+        service.collect.return_value = None
 
         MonitoringJob.run(server)
 
@@ -156,12 +157,10 @@ class DashboardApiTests(TestCase):
         self.assertTrue(data["success"])
         self.assertEqual(data["status"], "UP")
         self.assertEqual(data["hostname"], "ubuntu-host")
-        self.assertTrue(
+        self.assertFalse(
             Alert.objects.filter(
                 server=self.server,
                 title="SSH Connection Successful",
-                severity=Alert.Severity.INFO,
-                status=Alert.Status.ACTIVE,
             ).exists(),
         )
 
@@ -189,7 +188,7 @@ class DashboardApiTests(TestCase):
         )
 
     @patch("linux_server_monitoring_system.servers.api.views.SSHService")
-    def test_repeated_failed_connections_preserve_alert_history(self, mock_ssh_cls):
+    def test_repeated_failed_connections_share_one_open_alert(self, mock_ssh_cls):
         from linux_server_monitoring_system.servers.models import Alert
 
         mock_ssh_cls.return_value.__enter__.return_value.connect.return_value = (
@@ -208,11 +207,11 @@ class DashboardApiTests(TestCase):
                 server=self.server,
                 title="SSH Connection Failed",
             ).count(),
-            2,
+            1,
         )
         response = self.client.get("/api/alerts/")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.json()), 2)
+        self.assertEqual(len(response.json()), 1)
 
     @patch("linux_server_monitoring_system.servers.api.views.SSHService")
     def test_connection_alerts_are_returned_newest_first(self, mock_ssh_cls):
@@ -225,14 +224,13 @@ class DashboardApiTests(TestCase):
             severity=Alert.Severity.WARNING,
         )
         mock_ssh = mock_ssh_cls.return_value.__enter__.return_value
-        mock_ssh.connect.return_value = (True, "Connection successful.")
-        mock_ssh.execute_command.return_value = (True, "ubuntu-host")
+        mock_ssh.connect.return_value = (False, "Server is offline.")
 
         self.client.post(f"/api/servers/{self.server.id}/test_connection/")
         response = self.client.get("/api/alerts/")
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()[0]["title"], "SSH Connection Successful")
+        self.assertEqual(response.json()[0]["title"], "SSH Connection Failed")
 
     def test_alert_list_endpoint_returns_alerts(self):
         from linux_server_monitoring_system.servers.models import Alert
@@ -349,7 +347,7 @@ class AdminUiUxTests(TestCase):
         self.assertEqual(response.status_code, 200)
         content = response.content.decode("utf-8")
         self.assertIn("mark_resolved", content)
-        self.assertIn("mark_active", content)
+        self.assertIn("mark_acknowledged", content)
 
     def test_metric_sample_admin_registered(self):
         response = self.client.get("/admin/monitoring/metricsample/")

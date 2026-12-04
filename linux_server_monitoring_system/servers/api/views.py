@@ -11,6 +11,7 @@ from rest_framework.viewsets import ModelViewSet
 
 from linux_server_monitoring_system.core.ssh import SSHService
 from linux_server_monitoring_system.core.ssh import redact_ssh_password
+from linux_server_monitoring_system.monitoring.alerts import record_observation
 from linux_server_monitoring_system.monitoring.api.serializers import serialize_recent_samples
 from linux_server_monitoring_system.monitoring.jobs.monitoring import MonitoringJob
 from linux_server_monitoring_system.monitoring.jobs.monitoring import monitoring_error_message
@@ -149,13 +150,12 @@ class DashboardStatsView(APIView):
         offline_servers = Server.objects.filter(status="DOWN").count()
         unknown_servers = Server.objects.filter(status="UNKNOWN").count()
 
-        active_alerts = Alert.objects.filter(status=Alert.Status.ACTIVE).count()
-        critical_alerts = Alert.objects.filter(
-            status=Alert.Status.ACTIVE,
+        open_alerts = Alert.objects.filter(status__in=Alert.OPEN_STATUSES)
+        active_alerts = open_alerts.count()
+        critical_alerts = open_alerts.filter(
             severity=Alert.Severity.CRITICAL,
         ).count()
-        warning_alerts = Alert.objects.filter(
-            status=Alert.Status.ACTIVE,
+        warning_alerts = open_alerts.filter(
             severity=Alert.Severity.WARNING,
         ).count()
 
@@ -230,6 +230,7 @@ class ServerViewSet(ModelViewSet):
     def test_connection(self, request, pk=None):
         """Test SSH connectivity for a specific server and update its status."""
         server = self.get_object()
+        check_time = timezone.now()
         with SSHService() as ssh:
             connected, message = ssh.connect(
                 hostname=server.hostname,
@@ -243,68 +244,14 @@ class ServerViewSet(ModelViewSet):
                     message = "SSH connected, but the hostname command failed."
         message = redact_ssh_password(message, server.password)
 
-        check_time = timezone.now()
-
-        if connected:
-            server.status = "UP"
-            server.last_check_at = check_time
-            server.last_success_at = check_time
-            server.last_error = ""
-            server.save(
-                update_fields=[
-                    "status",
-                    "last_check_at",
-                    "last_success_at",
-                    "last_error",
-                ],
-            )
-            Alert.objects.filter(
-                server=server,
-                status=Alert.Status.ACTIVE,
-                title="SSH Connection Failed",
-            ).update(
-                status=Alert.Status.RESOLVED,
-                resolved_at=check_time,
-                is_read=True,
-            )
-            Alert.objects.create(
-                server=server,
-                title="SSH Connection Successful",
-                message=message or "SSH connection established successfully.",
-                severity=Alert.Severity.INFO,
-                status=Alert.Status.ACTIVE,
-                is_read=False,
-            )
-            return Response(
-                {
-                    "success": True,
-                    "status": server.status,
-                    "message": message,
-                    "hostname": redact_ssh_password(output, server.password) if cmd_ok else "",
-                    "last_check_at": server.last_check_at,
-                },
-                status=status.HTTP_200_OK,
-            )
-
-        server.status = "DOWN"
-        server.last_check_at = check_time
-        server.last_error = message
-        server.save(update_fields=["status", "last_check_at", "last_error"])
-
-        Alert.objects.create(
-            server=server,
-            title="SSH Connection Failed",
-            message=message,
-            severity=Alert.Severity.CRITICAL,
-            status=Alert.Status.ACTIVE,
-            is_read=False,
-        )
-
+        if not connected or cmd_ok:
+            record_observation(server, check_time, online=connected, message=message)
         return Response(
             {
-                "success": False,
+                "success": connected,
                 "status": server.status,
                 "message": message,
+                "hostname": redact_ssh_password(output, server.password) if connected and cmd_ok else "",
                 "last_check_at": server.last_check_at,
             },
             status=status.HTTP_200_OK,
@@ -588,42 +535,15 @@ class AlertViewSet(ModelViewSet):
             return super().get_permissions()
         return [IsAdminRole()]
 
-    def _sync_offline_alerts(self):
-        for server in Server.objects.filter(status="DOWN"):
-            alert = (
-                Alert.objects.filter(
-                    server=server,
-                    status=Alert.Status.ACTIVE,
-                    severity=Alert.Severity.CRITICAL,
-                    title="SSH Connection Failed",
-                )
-                .order_by("-created_at")
-                .first()
-            )
-            if alert is None:
-                Alert.objects.create(
-                    server=server,
-                    title="SSH Connection Failed",
-                    message=server.last_error or "Server is currently offline.",
-                    severity=Alert.Severity.CRITICAL,
-                    status=Alert.Status.ACTIVE,
-                    is_read=False,
-                )
-            elif alert.message != (server.last_error or "Server is currently offline."):
-                alert.message = server.last_error or "Server is currently offline."
-                alert.save(update_fields=["message"])
-
     def get_queryset(self):
-        # Offline alert reconciliation writes to the database.
-        if IsAdminRole().has_permission(self.request, self):
-            self._sync_offline_alerts()
-
         queryset = super().get_queryset()
         status_param = self.request.query_params.get("status")
         severity_param = self.request.query_params.get("severity")
         server_param = self.request.query_params.get("server")
 
-        if status_param:
+        if status_param and status_param.upper() == "OPEN":
+            queryset = queryset.filter(status__in=Alert.OPEN_STATUSES)
+        elif status_param:
             queryset = queryset.filter(status=status_param.upper())
         if severity_param:
             queryset = queryset.filter(severity=severity_param.upper())
@@ -633,17 +553,35 @@ class AlertViewSet(ModelViewSet):
         return queryset
 
     @action(detail=True, methods=["post"])
-    def resolve(self, request, pk=None):
-        """Mark an alert as resolved."""
+    def acknowledge(self, request, pk=None):
         alert = self.get_object()
-        alert.resolve()
+        Alert.acknowledge(Alert.objects.filter(pk=alert.pk))
+        alert.refresh_from_db()
+        if alert.status == Alert.Status.RESOLVED:
+            return Response(
+                {"detail": "This alert is already resolved."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(self.get_serializer(alert).data)
+
+    @action(detail=True, methods=["post"])
+    def resolve(self, request, pk=None):
+        """Resolve a manual alert. Monitoring resolves monitored conditions."""
+        alert = self.get_object()
+        if alert.kind != Alert.Kind.MANUAL:
+            return Response(
+                {"detail": "Monitoring resolves this alert when the condition recovers."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        Alert.resolve_manually(Alert.objects.filter(pk=alert.pk))
+        alert.refresh_from_db()
         serializer = self.get_serializer(alert)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     @action(detail=False, methods=["post"], url_path="mark-read")
     def mark_read(self, request):
         updated = self.get_queryset().filter(
-            status=Alert.Status.ACTIVE,
+            status__in=Alert.OPEN_STATUSES,
             is_read=False,
         ).update(is_read=True)
         return Response({"updated": updated}, status=status.HTTP_200_OK)

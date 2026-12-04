@@ -1,7 +1,7 @@
+from django.conf import settings
+
+
 class DiskCollector:
-    MONITORED_MOUNT_POINTS = {
-        "/",
-    }
 
     EXCLUDED_FILESYSTEMS = {
         "tmpfs",
@@ -35,10 +35,10 @@ class DiskCollector:
         result = {}
 
         for line in lines[1:]:
-            parts = line.split()
-
-            filesystem = parts[0]
-            mount_point = parts[5]
+            parts = line.split(maxsplit=5)
+            if len(parts) != 6:
+                continue
+            filesystem, total, used, available, usage, mount_point = parts
 
             if filesystem in DiskCollector.EXCLUDED_FILESYSTEMS:
                 continue
@@ -48,13 +48,22 @@ class DiskCollector:
             ):
                 continue
 
-            if mount_point not in DiskCollector.MONITORED_MOUNT_POINTS:
+            if mount_point not in settings.MONITORING_DISK_MOUNT_POINTS:
                 continue
 
-            total_bytes = int(parts[1])
-            used_bytes = int(parts[2])
-            available_bytes = int(parts[3])
-            usage_percent = float(parts[4].rstrip("%"))
+            try:
+                total_bytes, used_bytes, available_bytes = int(total), int(used), int(available)
+                usage_percent = float(usage.removesuffix("%"))
+            except ValueError:
+                continue
+            if (
+                not usage.endswith("%")
+                or not 0 <= usage_percent <= 100
+                or total_bytes <= 0
+                or not 0 <= used_bytes <= total_bytes
+                or not 0 <= available_bytes <= total_bytes
+            ):
+                continue
 
             result[mount_point] = {
                 "total_bytes": total_bytes,

@@ -31,6 +31,11 @@ class CPUCollectorTests(SimpleTestCase):
 
         self.assertAlmostEqual(usage, 55.56, places=2)
 
+    def test_cpu_counter_reset_does_not_return_a_healthy_reading(self):
+        before = dict.fromkeys(CPUCollector.CPU_FIELDS, 10)
+        after = {**before, "user": 5, "idle": 100, "system": 20}
+        self.assertIsNone(CPUCollector.calculate_usage(before, after))
+
     def test_parses_cpu_stats(self):
         output = "cpu  426 0 505 68186 147 0 106 0 0 0"
 

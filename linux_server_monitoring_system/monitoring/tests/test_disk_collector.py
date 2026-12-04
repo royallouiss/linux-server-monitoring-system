@@ -1,4 +1,5 @@
 from django.test import SimpleTestCase
+from django.test import override_settings
 
 from linux_server_monitoring_system.monitoring.collectors.disk import (
     DiskCollector,
@@ -28,14 +29,29 @@ Filesystem  1B-blocks        Used     Available  Use%  Mounted on
             },
         )
 
-    def test_parse_disk_usage_rejects_invalid_output(self):
+    def test_parse_disk_usage_skips_invalid_readings(self):
         output = """\
 Filesystem  1B-blocks  Used  Available  Use%  Mounted on
 /dev/sda1   invalid    100   200         50%   /
 """
 
-        with self.assertRaises(ValueError):
-            DiskCollector.parse_disk_usage(output)
+        self.assertEqual(DiskCollector.parse_disk_usage(output), {})
+
+    @override_settings(MONITORING_DISK_MOUNT_POINTS=["/", "/data volume", "/invalid", "/negative"])
+    def test_reads_only_configured_mounts_and_skips_bad_rows_independently(self):
+        output = """\
+Filesystem 1B-blocks Used Available Use% Mounted on
+/dev/sda1 100 62 38 62% /
+/dev/sda2 100 97 3 97% /data volume
+/dev/sdb1 100 invalid 10 90% /invalid
+/dev/sdb2 100 -1 101 0% /negative
+/dev/sdc1 100 99 1 99% /unconfigured
+"""
+        result = DiskCollector.parse_disk_usage(output)
+        self.assertEqual({mount: row["usage_percent"] for mount, row in result.items()}, {
+            "/": 62.0,
+            "/data volume": 97.0,
+        })
 
     def test_collect(self):
         class FakeSSHService:

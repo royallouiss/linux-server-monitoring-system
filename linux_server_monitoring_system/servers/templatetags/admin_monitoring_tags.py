@@ -16,13 +16,12 @@ def get_admin_monitoring_stats():
     offline_servers = Server.objects.filter(status="DOWN").count()
     unknown_servers = Server.objects.filter(status="UNKNOWN").count()
 
-    active_alerts = Alert.objects.filter(status=Alert.Status.ACTIVE).count()
-    critical_alerts = Alert.objects.filter(
-        status=Alert.Status.ACTIVE,
+    open_alerts = Alert.objects.filter(status__in=Alert.OPEN_STATUSES)
+    active_alerts = open_alerts.count()
+    critical_alerts = open_alerts.filter(
         severity=Alert.Severity.CRITICAL,
     ).count()
-    warning_alerts = Alert.objects.filter(
-        status=Alert.Status.ACTIVE,
+    warning_alerts = open_alerts.filter(
         severity=Alert.Severity.WARNING,
     ).count()
 
